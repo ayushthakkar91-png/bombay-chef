@@ -1,4 +1,4 @@
-import { requireStaff } from "@/lib/auth/dal";
+import { requireRole } from "@/lib/auth/dal";
 import { listEnquiries } from "@/lib/repositories/enquiries";
 import { PageHeader, Panel, Stat } from "@/components/admin/ui";
 import { EnquiryToggle } from "@/components/admin/enquiries/EnquiryToggle";
@@ -9,7 +9,9 @@ const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default async function EnquiriesPage() {
-  await requireStaff();
+  // Contact-form messages are not branch work and are not split by branch,
+  // so they are the owner's alone.
+  await requireRole("super_admin");
   const enquiries = await listEnquiries(200);
   const open = enquiries.filter((e) => !e.handled).length;
 

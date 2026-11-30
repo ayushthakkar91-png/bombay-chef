@@ -17,6 +17,8 @@ export type AdminLocation = {
   sortOrder: number;
   // Ordering / delivery config
   collectionEnabled: boolean;
+  /** Takes table reservations. Off hides the Reservations section from its staff. */
+  reservationsEnabled: boolean;
   deliveryEnabled: boolean;
   deliveryFeePence: number;
   freeDeliveryOverPence: number | null;
@@ -53,7 +55,17 @@ export async function listLocations(includeInactive = true): Promise<AdminLocati
   if (!includeInactive) query = query.eq("is_active", true);
   const { data, error } = await query;
   if (error || !data) return [];
+
+  // reservations_enabled arrived in migration 0037. Every admin page calls
+  // listLocations, so it is fetched separately and allowed to fail: until the
+  // migration is run every branch simply reads as taking reservations, and
+  // nothing else is affected. (The till lesson of 23 Nov, applied here.)
+  const reservations = new Map<string, boolean>();
+  const extra = await supabase.from("locations").select("id, reservations_enabled").in("id", data.map((l) => l.id as string));
+  if (!extra.error) for (const r of extra.data ?? []) reservations.set(r.id as string, (r.reservations_enabled as boolean) ?? true);
+
   return data.map((l) => ({
+    reservationsEnabled: reservations.get(l.id as string) ?? true,
     id: l.id as string,
     slug: l.slug as string,
     name: l.name as string,

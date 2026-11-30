@@ -74,6 +74,13 @@ type NavItem = {
    * don't have permission" banner.
    */
   orgWide?: boolean;
+  /**
+   * Only meaningful at a branch that takes table reservations. Hidden when
+   * none of the login's branches does — Battersea has no bookings, and its
+   * staff were looking at Reservations, Calendar and Waitlist screens that
+   * could never hold anything.
+   */
+  needsReservations?: boolean;
 };
 type NavGroup = { heading?: string; items: NavItem[] };
 
@@ -85,7 +92,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/admin", label: "Dashboard", icon: LayoutDashboard, minRank: 1 },
       { href: "/admin/activity", label: "Activity & logs", icon: Activity, minRank: 1 },
-      { href: "/admin/enquiries", label: "Enquiries", icon: Mail, minRank: 1 },
+      { href: "/admin/enquiries", label: "Enquiries", icon: Mail, minRank: 4, orgWide: true },
       { href: "/admin/operations", label: "Daily service", icon: Gauge, minRank: 2, orgWide: true },
       { href: "/admin/kitchen", label: "Kitchen", icon: ChefHat, minRank: 1 },
       { href: "/admin/orders", label: "Orders", icon: ShoppingBag, minRank: 1 },
@@ -98,10 +105,10 @@ const NAV: NavGroup[] = [
   {
     heading: "Customers",
     items: [
-      { href: "/admin/reservations", label: "Reservations", icon: CalendarDays, minRank: 1 },
-      { href: "/admin/reservations/calendar", label: "Calendar", icon: CalendarRange, minRank: 1 },
-      { href: "/admin/reservations/waitlist", label: "Waitlist", icon: ClipboardList, minRank: 1 },
-      { href: "/admin/reservations/tables", label: "Tables & hours", icon: Armchair, minRank: 2, orgWide: true },
+      { href: "/admin/reservations", label: "Reservations", icon: CalendarDays, minRank: 1, needsReservations: true },
+      { href: "/admin/reservations/calendar", label: "Calendar", icon: CalendarRange, minRank: 1, needsReservations: true },
+      { href: "/admin/reservations/waitlist", label: "Waitlist", icon: ClipboardList, minRank: 1, needsReservations: true },
+      { href: "/admin/reservations/tables", label: "Tables & hours", icon: Armchair, minRank: 2, orgWide: true, needsReservations: true },
       { href: "/admin/customers", label: "Customers", icon: Users, minRank: 3, orgWide: true },
       { href: "/admin/reports/loyalty", label: "Loyalty", icon: Sparkles, minRank: 3, orgWide: true },
       { href: "/admin/giftcards", label: "Gift cards", icon: Gift, minRank: 3, orgWide: true },
@@ -184,7 +191,7 @@ export function AdminShell({
   /** Rank held across the whole business (org-wide grant), 0 if none. */
   orgRank: number;
   topRole: Role;
-  locations?: { id: string; slug: string; name: string }[];
+  locations?: { id: string; slug: string; name: string; reservationsEnabled?: boolean }[];
 }) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -192,7 +199,12 @@ export function AdminShell({
   const nav = (
     <nav className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 py-4">
       {NAV.map((group, gi) => {
-        const items = group.items.filter((i) => (i.orgWide ? orgRank : rank) >= i.minRank && (i.href !== "/platform" || flags.platform) && isAdminPathEnabled(i.href));
+        const anyReservations = locations.length === 0 || locations.some((l) => l.reservationsEnabled !== false);
+        const items = group.items.filter((i) =>
+          (i.orgWide ? orgRank : rank) >= i.minRank &&
+          (!i.needsReservations || anyReservations) &&
+          (i.href !== "/platform" || flags.platform) &&
+          isAdminPathEnabled(i.href));
         if (items.length === 0) return null;
         return (
           <div key={gi} className="flex flex-col gap-1">

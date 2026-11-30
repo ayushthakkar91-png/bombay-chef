@@ -21,7 +21,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     "staff" as Role,
   );
 
-  const locations = filterScoped(await listLocations(false), scopedLocationIds(ctx)).map((l) => ({ id: l.id, slug: l.slug, name: l.name }));
+  const locations = filterScoped(await listLocations(false), scopedLocationIds(ctx)).map((l) => ({ id: l.id, slug: l.slug, name: l.name, reservationsEnabled: l.reservationsEnabled }));
 
   // The rank this login holds ACROSS the business, not at its best branch.
   // Reports, menu editing, locations and staff require an org-wide grant;

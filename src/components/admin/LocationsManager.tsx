@@ -154,6 +154,10 @@ function LocationForm({
             <input type="checkbox" name="deliveryEnabled" defaultChecked={location ? location.deliveryEnabled : false} className="h-4 w-4 accent-[#3a6b2e]" />
             Delivery
           </label>
+          <label className="flex items-center gap-2.5 text-sm text-text" title="Off hides Reservations, Calendar, Waitlist and Tables from this branch's staff.">
+            <input type="checkbox" name="reservationsEnabled" defaultChecked={location ? location.reservationsEnabled : true} className="h-4 w-4 accent-[#3a6b2e]" />
+            Table reservations
+          </label>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Delivery fee (£)" htmlFor="deliveryFeeGbp">

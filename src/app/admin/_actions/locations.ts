@@ -33,6 +33,7 @@ type LocationFields = {
   // Ordering / delivery config
   collection_enabled: boolean;
   delivery_enabled: boolean;
+  reservations_enabled: boolean;
   delivery_fee_pence: number;
   free_delivery_over_pence: number | null;
   min_order_pence: number;
@@ -99,6 +100,7 @@ function parseLocation(form: FormData) {
     sort_order: intOrNull(form, "sortOrder") ?? 0,
     collection_enabled: bool(form, "collectionEnabled"),
     delivery_enabled: bool(form, "deliveryEnabled"),
+    reservations_enabled: bool(form, "reservationsEnabled"),
     delivery_fee_pence: gbpToPence(form, "deliveryFeeGbp"),
     free_delivery_over_pence: gbpToPenceOrNull(form, "freeDeliveryOverGbp"),
     min_order_pence: gbpToPence(form, "minOrderGbp"),

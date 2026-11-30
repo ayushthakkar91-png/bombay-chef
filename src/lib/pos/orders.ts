@@ -38,6 +38,11 @@ function ordersQuery(supabase: any, locationId: string, cols: string) {
     // on the rail gets cooked, and food that waited two hours is worse than
     // none. ASAP orders have no slot and are unaffected.
     .or(`scheduled_for.is.null,scheduled_for.lte.${releaseCutoff()}`)
+    // Only this service. Nobody presses Complete, so every paid order since
+    // launch stayed "live" and both tills pulled the whole lot every five
+    // seconds. A ticket is printed within seconds of being placed; nothing a
+    // day old needs fetching. A scheduled order is judged by its slot.
+    .or(`placed_at.gte.${new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()},scheduled_for.gte.${new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()}`)
     .order("placed_at", { ascending: false })
     .limit(100);
 }

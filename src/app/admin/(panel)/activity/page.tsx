@@ -108,11 +108,11 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse">
             <thead className="border-b border-sand">
-              <tr><Th>When</Th><Th>Status</Th><Th>Customer</Th><Th>Items added</Th><Th>Type</Th><Th className="text-right">Total</Th></tr>
+              <tr><Th>When</Th><Th>Status</Th><Th>Customer</Th><Th>Items added</Th><Th>Type</Th><Th>Email</Th><Th className="text-right">Total</Th></tr>
             </thead>
             <tbody className="divide-y divide-sand">
               {baskets.length === 0 && (
-                <tr><Td className="text-body/70">No activity yet.</Td><Td /><Td /><Td /><Td /><Td /></tr>
+                <tr><Td className="text-body/70">No activity yet.</Td><Td /><Td /><Td /><Td /><Td /><Td /></tr>
               )}
               {baskets.map((b) => {
                 const items = b.items.map((it) => `${it.qty}× ${it.name}`).join(", ");
@@ -123,6 +123,24 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                     <Td className="whitespace-nowrap">{b.contactName ?? "—"}</Td>
                     <Td className="max-w-[320px]"><span className="line-clamp-2 text-body">{items || "—"}</span></Td>
                     <Td className="capitalize text-body">{b.fulfilment}</Td>
+                    <Td className="whitespace-nowrap">
+                      {/* What WE did with the confirmation email. "Sent" means
+                          Brevo accepted it; the inbox is beyond our sight, so a
+                          customer who says "nothing arrived" with a Sent here
+                          should check spam, and the address shown is the one
+                          we used — a typo there is the usual story. */}
+                      {b.abandoned ? (
+                        <span className="text-body/50">—</span>
+                      ) : b.email.state === "sent" ? (
+                        <span className="text-xs text-[#3a6b2e]" title={`to ${b.email.to ?? "?"}`}>Sent {b.email.at ? time(b.email.at) : ""}<br /><span className="text-body/70">{b.email.to}</span></span>
+                      ) : b.email.state === "failed" ? (
+                        <span className="text-xs text-primary" title={b.email.error ?? ""}>Failed<br /><span className="text-body/70">{b.email.to}</span></span>
+                      ) : b.email.state === "queued" ? (
+                        <span className="text-xs text-[#8a6d1f]">Sending…<br /><span className="text-body/70">{b.email.to}</span></span>
+                      ) : (
+                        <span className="text-xs text-body/70">No address given</span>
+                      )}
+                    </Td>
                     <Td className="text-right tabular-nums">{money(b.totalPence)}</Td>
                   </tr>
                 );

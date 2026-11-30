@@ -101,14 +101,28 @@ function mapItems(rows: Record<string, unknown>[] | null): OrderLine[] {
 
 /* ---- Admin reads (RLS: staff at location) ----------------------------- */
 
+/**
+ * How far back "live" reaches. An order placed 18 hours ago is not in the
+ * kitchen whatever its status says — nobody at Battersea pressed Accept or
+ * Complete on 52 orders, so every paid order since launch sat on the live
+ * screen reading "14h late", and a real new order arrived below them. The
+ * nightly sweep (api/cron/reconcile) completes anything older, so the status
+ * catches up with reality; this window keeps the screen honest meanwhile.
+ * A scheduled order is judged by its slot, not when it was placed.
+ */
+export const LIVE_WINDOW_MS = 18 * 60 * 60 * 1000;
+
 export async function listLiveOrders(locationId: string): Promise<OrderDetail[]> {
   const supabase = await getUserClient();
   if (!supabase) return [];
+  const since = new Date(Date.now() - LIVE_WINDOW_MS).toISOString();
   const { data } = await supabase
     .from("orders")
     .select(`${SELECT}, order_items(name, unit_price_pence, qty, modifiers, line_total_pence, notes), payments(status, method, card_brand, card_last4, provider_payment_intent)`)
     .eq("location_id", locationId)
     .in("status", LIVE_STATUSES)
+    .or(`placed_at.gte.${since},scheduled_for.gte.${since}`)
+    .limit(60)
     // Newest first. The screen was built oldest-first, as a cook-next queue,
     // which is right in a clean service — but the moment anything is left
     // unfinished those stale orders hold the top of the screen and a new order
@@ -127,6 +141,25 @@ export async function listOrders(
   if (opts.statuses?.length) q = q.in("status", opts.statuses);
   const { data } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
   return (data as Record<string, unknown>[] | null ?? []).map(map);
+}
+
+/**
+ * One page of history, newest first, with the total so the page can say
+ * "1–10 of 123". The history screen used to fetch 200 rows and show them all
+ * — slow at every branch and getting slower every day.
+ */
+export async function listOrdersPage(
+  locationId: string,
+  opts: { statuses?: OrderStatus[]; page: number; pageSize: number },
+): Promise<{ orders: Order[]; total: number }> {
+  const supabase = await getUserClient();
+  if (!supabase) return { orders: [], total: 0 };
+  const page = Math.max(1, Math.trunc(opts.page));
+  const from = (page - 1) * opts.pageSize;
+  let q = supabase.from("orders").select(SELECT, { count: "exact" }).eq("location_id", locationId);
+  if (opts.statuses?.length) q = q.in("status", opts.statuses);
+  const { data, count } = await q.order("created_at", { ascending: false }).range(from, from + opts.pageSize - 1);
+  return { orders: (data as Record<string, unknown>[] | null ?? []).map(map), total: count ?? 0 };
 }
 
 export async function getOrderAdmin(id: string): Promise<OrderDetail | null> {
@@ -177,7 +210,19 @@ export async function listNotificationFailures(locationId: string): Promise<Noti
 
 /* ---- Activity / behaviour log (admin observability) ------------------- */
 
-export type ActivityOrder = Order & { items: OrderLine[]; abandoned: boolean };
+/**
+ * Whether the customer's confirmation email went. "sent" means Brevo accepted
+ * it — delivery to the inbox is not something we can see from here. "none"
+ * is an order with no email address, which is allowed.
+ */
+export type EmailStatus = {
+  state: "sent" | "failed" | "queued" | "none";
+  to: string | null;
+  at: string | null;
+  error: string | null;
+};
+
+export type ActivityOrder = Order & { items: OrderLine[]; abandoned: boolean; email: EmailStatus };
 
 /**
  * Recent orders at a location INCLUDING abandoned ones (never left
@@ -194,9 +239,35 @@ export async function listRecentBaskets(locationId: string, limit = 40): Promise
     .eq("location_id", locationId)
     .order("created_at", { ascending: false })
     .limit(limit);
-  return (data as Record<string, unknown>[] | null ?? []).map((r) => {
+  const rows = (data as Record<string, unknown>[] | null) ?? [];
+
+  // Did the confirmation email go? Two customers in one week said they had
+  // nothing after ordering; without this column nobody could tell whether we
+  // never sent it, Brevo refused it, or it is sitting in their spam folder.
+  const ids = rows.map((r) => r.id as string);
+  const { data: mails } = ids.length
+    ? await supabase
+        .from("notifications")
+        .select("order_id, status, to_address, updated_at, last_error")
+        .in("order_id", ids)
+        .eq("channel", "email")
+        .eq("template", "order_confirmation")
+    : { data: [] as Record<string, unknown>[] };
+  const emailByOrder = new Map<string, EmailStatus>();
+  for (const m of (mails as Record<string, unknown>[] | null) ?? []) {
+    const status = m.status as string;
+    emailByOrder.set(m.order_id as string, {
+      state: status === "sent" ? "sent" : status === "failed" ? "failed" : "queued",
+      to: (m.to_address as string | null) ?? null,
+      at: status === "sent" ? ((m.updated_at as string | null) ?? null) : null,
+      error: (m.last_error as string | null) ?? null,
+    });
+  }
+
+  return rows.map((r) => {
     const o = map(r);
-    return { ...o, items: mapItems(r.order_items as Record<string, unknown>[] | null), abandoned: o.status === "pending_payment" };
+    const email = emailByOrder.get(o.id) ?? { state: "none" as const, to: o.contactEmail ?? null, at: null, error: null };
+    return { ...o, items: mapItems(r.order_items as Record<string, unknown>[] | null), abandoned: o.status === "pending_payment", email };
   });
 }
 

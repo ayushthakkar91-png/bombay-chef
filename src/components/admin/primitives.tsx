@@ -144,16 +144,20 @@ export function Field({
 const INPUT =
   "w-full rounded-md border border-sand bg-surface px-3 py-2 text-sm text-text placeholder:text-body/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass";
 
-export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cx(INPUT, props.className)} {...props} />;
+// className is pulled out before the spread. Spread after a merged className
+// put the caller's own className back on top of it, so an input given
+// `className="pl-9"` lost its border and background and vanished — which is
+// how the phone-order screen shipped with an invisible phone-number box.
+export function TextInput({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={cx(INPUT, className)} {...props} />;
 }
 
-export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cx(INPUT, "min-h-20 resize-y", props.className)} {...props} />;
+export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={cx(INPUT, "min-h-20 resize-y", className)} {...props} />;
 }
 
-export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cx(INPUT, "appearance-none pr-8", props.className)} {...props} />;
+export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select className={cx(INPUT, "appearance-none pr-8", className)} {...props} />;
 }
 
 /* ---- Empty / loading states ------------------------------------------ */
