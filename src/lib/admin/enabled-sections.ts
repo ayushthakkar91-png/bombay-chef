@@ -22,6 +22,7 @@ export const ADMIN_ENABLED_PREFIXES = [
   "/admin/menu", // dishes and prices, categories, and the sold-out switches
   "/admin/marketing", // email marketing: CRM, campaigns, segments, promotions, offers popup
   "/admin/locations", // delivery radius/fee, opening hours
+  "/admin/staff", // branch logins: who can see which branch, at what level
   "/admin/reports/sales", // revenue
   "/admin/reports/loyalty", // points earned and redeemed, members by tier
 ] as const;
