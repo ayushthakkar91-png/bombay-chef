@@ -61,7 +61,20 @@ import { flags } from "@/lib/flags";
 import { Badge, cx } from "./primitives";
 import { GlobalSearch, QuickActions, NotificationsBell, HeaderLocation } from "./header/HeaderTools";
 
-type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; minRank: number };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  minRank: number;
+  /**
+   * The page behind this link calls requireRole() with no branch, so only a
+   * role held ACROSS the business satisfies it. Gated on orgRank, not rank.
+   * A "restaurant manager at Battersea" is rank 3 at Battersea and rank 0
+   * org-wide; showing these links to that login meant a click and a "you
+   * don't have permission" banner.
+   */
+  orgWide?: boolean;
+};
 type NavGroup = { heading?: string; items: NavItem[] };
 
 // Reorganised into operational top-level sections. Every existing page is kept
@@ -73,7 +86,7 @@ const NAV: NavGroup[] = [
       { href: "/admin", label: "Dashboard", icon: LayoutDashboard, minRank: 1 },
       { href: "/admin/activity", label: "Activity & logs", icon: Activity, minRank: 1 },
       { href: "/admin/enquiries", label: "Enquiries", icon: Mail, minRank: 1 },
-      { href: "/admin/operations", label: "Daily service", icon: Gauge, minRank: 2 },
+      { href: "/admin/operations", label: "Daily service", icon: Gauge, minRank: 2, orgWide: true },
       { href: "/admin/kitchen", label: "Kitchen", icon: ChefHat, minRank: 1 },
       { href: "/admin/orders", label: "Orders", icon: ShoppingBag, minRank: 1 },
       { href: "/admin/orders/new", label: "New order", icon: PhoneCall, minRank: 1 },
@@ -88,44 +101,44 @@ const NAV: NavGroup[] = [
       { href: "/admin/reservations", label: "Reservations", icon: CalendarDays, minRank: 1 },
       { href: "/admin/reservations/calendar", label: "Calendar", icon: CalendarRange, minRank: 1 },
       { href: "/admin/reservations/waitlist", label: "Waitlist", icon: ClipboardList, minRank: 1 },
-      { href: "/admin/reservations/tables", label: "Tables & hours", icon: Armchair, minRank: 2 },
-      { href: "/admin/customers", label: "Customers", icon: Users, minRank: 3 },
-      { href: "/admin/reports/loyalty", label: "Loyalty", icon: Sparkles, minRank: 3 },
-      { href: "/admin/giftcards", label: "Gift cards", icon: Gift, minRank: 3 },
+      { href: "/admin/reservations/tables", label: "Tables & hours", icon: Armchair, minRank: 2, orgWide: true },
+      { href: "/admin/customers", label: "Customers", icon: Users, minRank: 3, orgWide: true },
+      { href: "/admin/reports/loyalty", label: "Loyalty", icon: Sparkles, minRank: 3, orgWide: true },
+      { href: "/admin/giftcards", label: "Gift cards", icon: Gift, minRank: 3, orgWide: true },
     ],
   },
   {
     heading: "Menu",
     items: [
       { href: "/admin/menu", label: "Overview", icon: UtensilsCrossed, minRank: 1 },
-      { href: "/admin/menu/categories", label: "Categories", icon: FolderTree, minRank: 3 },
-      { href: "/admin/menu/items", label: "Dishes", icon: UtensilsCrossed, minRank: 3 },
+      { href: "/admin/menu/categories", label: "Categories", icon: FolderTree, minRank: 3, orgWide: true },
+      { href: "/admin/menu/items", label: "Dishes", icon: UtensilsCrossed, minRank: 3, orgWide: true },
       { href: "/admin/menu/availability", label: "Availability", icon: ToggleRight, minRank: 1 },
     ],
   },
   {
     heading: "Marketing",
     items: [
-      { href: "/admin/marketing", label: "CRM", icon: Megaphone, minRank: 3 },
-      { href: "/admin/marketing/campaigns", label: "Campaigns", icon: Send, minRank: 3 },
-      { href: "/admin/marketing/segments", label: "Segments", icon: PieChart, minRank: 3 },
-      { href: "/admin/marketing/promotions", label: "Promotions", icon: Ticket, minRank: 3 },
-      { href: "/admin/marketing/popup", label: "Offers Popup", icon: BadgePercent, minRank: 3 },
-      { href: "/admin/messaging", label: "SMS & WhatsApp", icon: MessageSquare, minRank: 3 },
-      { href: "/admin/messaging/templates", label: "Message templates", icon: MessageSquareText, minRank: 3 },
+      { href: "/admin/marketing", label: "CRM", icon: Megaphone, minRank: 3, orgWide: true },
+      { href: "/admin/marketing/campaigns", label: "Campaigns", icon: Send, minRank: 3, orgWide: true },
+      { href: "/admin/marketing/segments", label: "Segments", icon: PieChart, minRank: 3, orgWide: true },
+      { href: "/admin/marketing/promotions", label: "Promotions", icon: Ticket, minRank: 3, orgWide: true },
+      { href: "/admin/marketing/popup", label: "Offers Popup", icon: BadgePercent, minRank: 3, orgWide: true },
+      { href: "/admin/messaging", label: "SMS & WhatsApp", icon: MessageSquare, minRank: 3, orgWide: true },
+      { href: "/admin/messaging/templates", label: "Message templates", icon: MessageSquareText, minRank: 3, orgWide: true },
     ],
   },
   {
     heading: "Analytics",
     items: [
-      { href: "/admin/reports", label: "Reports", icon: BarChart3, minRank: 3 },
-      { href: "/admin/reports/sales", label: "Sales", icon: PoundSterling, minRank: 3 },
-      { href: "/admin/reports/reservations", label: "Reservation reports", icon: CalendarCheck, minRank: 3 },
-      { href: "/admin/reports/customers", label: "Customer reports", icon: UserCheck, minRank: 3 },
-      { href: "/admin/reports/marketing", label: "Marketing reports", icon: Mail, minRank: 3 },
-      { href: "/admin/insights", label: "AI insights", icon: LineChart, minRank: 3 },
-      { href: "/admin/insights/customers", label: "Customer insights", icon: UsersRound, minRank: 3 },
-      { href: "/admin/insights/inventory", label: "Inventory insights", icon: PackageSearch, minRank: 3 },
+      { href: "/admin/reports", label: "Reports", icon: BarChart3, minRank: 3, orgWide: true },
+      { href: "/admin/reports/sales", label: "Sales", icon: PoundSterling, minRank: 3, orgWide: true },
+      { href: "/admin/reports/reservations", label: "Reservation reports", icon: CalendarCheck, minRank: 3, orgWide: true },
+      { href: "/admin/reports/customers", label: "Customer reports", icon: UserCheck, minRank: 3, orgWide: true },
+      { href: "/admin/reports/marketing", label: "Marketing reports", icon: Mail, minRank: 3, orgWide: true },
+      { href: "/admin/insights", label: "AI insights", icon: LineChart, minRank: 3, orgWide: true },
+      { href: "/admin/insights/customers", label: "Customer insights", icon: UsersRound, minRank: 3, orgWide: true },
+      { href: "/admin/insights/inventory", label: "Inventory insights", icon: PackageSearch, minRank: 3, orgWide: true },
     ],
   },
   {
@@ -135,15 +148,15 @@ const NAV: NavGroup[] = [
       { href: "/admin/inventory/stock", label: "Stock", icon: Boxes, minRank: 1 },
       { href: "/admin/inventory/waste", label: "Waste", icon: Trash2, minRank: 1 },
       { href: "/admin/inventory/purchase-orders", label: "Purchase orders", icon: FileText, minRank: 2 },
-      { href: "/admin/inventory/suppliers", label: "Suppliers", icon: Truck, minRank: 3 },
-      { href: "/admin/inventory/costing", label: "Costing", icon: Calculator, minRank: 3 },
+      { href: "/admin/inventory/suppliers", label: "Suppliers", icon: Truck, minRank: 3, orgWide: true },
+      { href: "/admin/inventory/costing", label: "Costing", icon: Calculator, minRank: 3, orgWide: true },
     ],
   },
   {
     heading: "Settings",
     items: [
-      { href: "/admin/locations", label: "Locations", icon: MapPin, minRank: 2 },
-      { href: "/admin/staff", label: "Staff", icon: UserCog, minRank: 2 },
+      { href: "/admin/locations", label: "Locations", icon: MapPin, minRank: 2, orgWide: true },
+      { href: "/admin/staff", label: "Staff", icon: UserCog, minRank: 2, orgWide: true },
       { href: "/admin/staff/shifts", label: "Schedule", icon: CalendarClock, minRank: 1 },
       { href: "/admin/staff/leave", label: "Leave", icon: CalendarOff, minRank: 1 },
       { href: "/platform", label: "SaaS Platform", icon: Building2, minRank: 4 },
@@ -161,12 +174,15 @@ export function AdminShell({
   children,
   user,
   rank,
+  orgRank,
   topRole,
   locations = [],
 }: {
   children: React.ReactNode;
   user: { name: string | null; email: string | null };
   rank: number;
+  /** Rank held across the whole business (org-wide grant), 0 if none. */
+  orgRank: number;
   topRole: Role;
   locations?: { id: string; slug: string; name: string }[];
 }) {
@@ -176,7 +192,7 @@ export function AdminShell({
   const nav = (
     <nav className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 py-4">
       {NAV.map((group, gi) => {
-        const items = group.items.filter((i) => rank >= i.minRank && (i.href !== "/platform" || flags.platform) && isAdminPathEnabled(i.href));
+        const items = group.items.filter((i) => (i.orgWide ? orgRank : rank) >= i.minRank && (i.href !== "/platform" || flags.platform) && isAdminPathEnabled(i.href));
         if (items.length === 0) return null;
         return (
           <div key={gi} className="flex flex-col gap-1">

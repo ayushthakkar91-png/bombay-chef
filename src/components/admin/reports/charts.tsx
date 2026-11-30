@@ -15,8 +15,13 @@ export function BarChart({
     <div>
       <div className="mb-1 text-xs text-body/70">Peak {format(max)}</div>
       <div className="flex items-end gap-px overflow-x-auto" style={{ height }}>
+        {/* h-full on each bar's box matters: the bar's height is a percentage
+            of that box. The row aligns items to the end rather than
+            stretching them, so without it the box is 0px tall, every
+            percentage of it is 0px, and the chart shows a peak label over
+            nothing. */}
         {data.map((d, i) => (
-          <div key={i} className="group relative flex min-w-[6px] flex-1 items-end" title={`${d.label}: ${format(d.value)}`}>
+          <div key={i} className="group relative flex h-full min-w-[6px] flex-1 items-end" title={`${d.label}: ${format(d.value)}`}>
             <div
               className="w-full rounded-t-sm bg-brass/70 transition-colors group-hover:bg-brass"
               style={{ height: `${Math.max(2, (d.value / max) * 100)}%` }}

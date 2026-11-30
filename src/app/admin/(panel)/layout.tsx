@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { requireStaff } from "@/lib/auth/dal";
-import { ROLE_RANK, ROLES, type Role } from "@/lib/auth/roles";
+import { ROLE_RANK, ROLES, rankAt, type Role } from "@/lib/auth/roles";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -23,8 +23,14 @@ export default async function PanelLayout({ children }: { children: React.ReactN
 
   const locations = filterScoped(await listLocations(false), scopedLocationIds(ctx)).map((l) => ({ id: l.id, slug: l.slug, name: l.name }));
 
+  // The rank this login holds ACROSS the business, not at its best branch.
+  // Reports, menu editing, locations and staff require an org-wide grant;
+  // a "restaurant manager at Battersea" has rank 3 there and rank 0 here.
+  // Gating those links on the branch rank showed them and then refused them.
+  const orgRank = rankAt(ctx.grants, null);
+
   return (
-    <AdminShell user={{ name: ctx.fullName, email: ctx.email }} rank={ctx.rank} topRole={topRole} locations={locations}>
+    <AdminShell user={{ name: ctx.fullName, email: ctx.email }} rank={ctx.rank} orgRank={orgRank} topRole={topRole} locations={locations}>
       {children}
     </AdminShell>
   );
