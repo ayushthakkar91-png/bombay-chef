@@ -18,8 +18,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // The header's branch switcher writes ?loc=. These figures used to ignore
   // it, so "Today's revenue" under the word "Battersea" was both branches
   // added together.
-  const scoped = ctx ? filterScoped(await listLocations(false), scopedLocationIds(ctx)) : [];
-  const branch = scoped.find((l) => l.slug === loc || l.id === loc) ?? null;
+  const scope = ctx ? scopedLocationIds(ctx) : null;
+  const scoped = ctx ? filterScoped(await listLocations(false), scope) : [];
+  // A login limited to certain branches never sees the whole business: with
+  // no ?loc= it gets its first branch, not "all". Only an org-wide login
+  // (scope null) defaults to every branch. Without this, a Battersea-only
+  // manager opening the dashboard plainly saw £4,931 — both branches added
+  // together — under the word "Battersea".
+  const branch = scoped.find((l) => l.slug === loc || l.id === loc) ?? (scope === null ? null : scoped[0] ?? null);
 
   // eslint-disable-next-line react-hooks/purity -- request-time boundary in a Server Component
   const data = await getDashboardData(Date.now(), branch?.id ?? null);
