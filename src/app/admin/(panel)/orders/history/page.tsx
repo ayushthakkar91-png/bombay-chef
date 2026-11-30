@@ -10,12 +10,12 @@ import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitch
 import { OrdersTable } from "@/components/admin/orders/OrdersTable";
 
 const FILTERS: { value: string; label: string; statuses?: OrderStatus[] }[] = [
-  { value: "past", label: "Completed & closed", statuses: ["completed", "cancelled", "refunded"] },
+  { value: "past", label: "Past", statuses: ["completed", "cancelled", "refunded"] },
   { value: "completed", label: "Completed", statuses: ["completed"] },
   { value: "refunded", label: "Refunded", statuses: ["refunded"] },
   { value: "cancelled", label: "Cancelled", statuses: ["cancelled"] },
-  { value: "pending_payment", label: "Abandoned (unpaid)", statuses: ["pending_payment"] },
-  { value: "all", label: "All orders", statuses: undefined },
+  { value: "pending_payment", label: "Abandoned", statuses: ["pending_payment"] },
+  { value: "all", label: "All", statuses: undefined },
 ];
 
 export default async function OrderHistoryPage({
@@ -46,22 +46,28 @@ export default async function OrderHistoryPage({
         description="Past orders across this location."
         actions={<LocationSwitcher locations={scoped} current={locId} />}
       />
-      <form method="get" className="mb-5 flex items-center gap-2">
-        <input type="hidden" name="loc" value={locId} />
-        <label htmlFor="status" className="text-sm text-body">Show</label>
-        <select
-          id="status"
-          name="status"
-          defaultValue={filter.value}
-          className="rounded-md border border-sand bg-surface px-3 py-2 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-        >
-          {FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-        </select>
-        <button type="submit" className="rounded-md border border-sand px-3 py-2 text-sm text-body hover:bg-sand/50">Apply</button>
-        <span className="ml-auto text-sm text-body">
+      {/* One click per view. A dropdown plus an Apply button was two actions
+          for one decision, and hid what the other views were. */}
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <nav className="inline-flex flex-wrap gap-1 rounded-lg border border-sand bg-surface p-1" aria-label="Which orders">
+          {FILTERS.map((f) => {
+            const active = f.value === filter.value;
+            return (
+              <Link
+                key={f.value}
+                href={`/admin/orders/history?loc=${locId}&status=${f.value}`}
+                aria-current={active ? "page" : undefined}
+                className={`rounded-md px-3 py-1.5 text-sm transition-colors ${active ? "bg-primary text-on-dark" : "text-body hover:bg-sand/50 hover:text-text"}`}
+              >
+                {f.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <span className="ml-auto text-sm text-body tabular-nums">
           {total === 0 ? "No orders" : `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, total)} of ${total}`}
         </span>
-      </form>
+      </div>
       <OrdersTable orders={orders} locationId={locId} />
       {pages > 1 && (
         <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pages">

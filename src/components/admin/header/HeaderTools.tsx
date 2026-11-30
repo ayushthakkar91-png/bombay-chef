@@ -113,18 +113,23 @@ export function GlobalSearch() {
 
 /* ---- Quick actions ---------------------------------------------------- */
 
-const QUICK = [
-  { href: "/admin/reservations", label: "New reservation", icon: CalendarDays },
+// Same rules as the sidebar: orgRank is the rank held across the business
+// (dish, gift card and campaign pages need an org-wide manager), and a branch
+// with no bookings gets no "New reservation". A Battersea login used to see
+// all five, click one, and land on the dashboard with a permission banner.
+const QUICK: { href: string; label: string; icon: typeof Plus; orgRank?: number; needsReservations?: boolean }[] = [
+  { href: "/admin/reservations", label: "New reservation", icon: CalendarDays, needsReservations: true },
   { href: "/admin/orders/new", label: "New order", icon: ShoppingBag },
-  { href: "/admin/menu/items", label: "Add dish", icon: UtensilsCrossed },
-  { href: "/admin/giftcards", label: "Create gift card", icon: Gift },
-  { href: "/admin/messaging/campaigns", label: "Send campaign", icon: Send },
+  { href: "/admin/menu/items", label: "Add dish", icon: UtensilsCrossed, orgRank: 3 },
+  { href: "/admin/giftcards", label: "Create gift card", icon: Gift, orgRank: 3 },
+  { href: "/admin/messaging/campaigns", label: "Send campaign", icon: Send, orgRank: 3 },
 ];
 
-export function QuickActions() {
+export function QuickActions({ orgRank = 0, anyReservations = true }: { orgRank?: number; anyReservations?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useOutside(ref, () => setOpen(false));
+  const actions = QUICK.filter((a) => (a.orgRank == null || orgRank >= a.orgRank) && (!a.needsReservations || anyReservations));
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 rounded-md bg-text px-3 py-1.5 text-sm text-bg transition-colors hover:bg-brass">
@@ -132,7 +137,7 @@ export function QuickActions() {
       </button>
       {open && (
         <div className="absolute right-0 z-40 mt-2 w-56 overflow-hidden rounded-lg border border-sand bg-surface py-1 shadow-lg">
-          {QUICK.map((a) => { const Icon = a.icon; return <Link key={a.href} href={a.href} onClick={() => setOpen(false)} className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-text hover:bg-bg/50"><Icon className="h-4 w-4 text-brass" /> {a.label}</Link>; })}
+          {actions.map((a) => { const Icon = a.icon; return <Link key={a.href} href={a.href} onClick={() => setOpen(false)} className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-text hover:bg-bg/50"><Icon className="h-4 w-4 text-brass" /> {a.label}</Link>; })}
         </div>
       )}
     </div>

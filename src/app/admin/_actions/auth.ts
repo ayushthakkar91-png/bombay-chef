@@ -46,8 +46,12 @@ export async function login(_prev: ActionState, form: FormData): Promise<ActionS
     return fail("This account doesn't have admin access.", undefined, { email });
   }
 
-  // Only allow same-origin relative paths as the post-login destination.
-  const dest = next.startsWith("/admin") ? next : "/admin";
+  // Only a same-site admin path as the post-login destination, never a URL.
+  // The prefix must follow the single leading slash, so "//evil.com" cannot
+  // match, and it must end there or continue with "/" or "?", so
+  // "/admin.evil.com" (a path, but not one of ours) cannot either. Control
+  // characters are refused outright.
+  const dest = /^\/admin(\/|$|\?)/.test(next) && !/[\x00-\x1f\\]/.test(next) ? next : "/admin";
   redirect(dest);
 }
 

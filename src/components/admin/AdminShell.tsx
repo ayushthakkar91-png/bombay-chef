@@ -294,7 +294,7 @@ export function AdminShell({
 
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             <HeaderLocation locations={locations} />
-            <QuickActions />
+            <QuickActions orgRank={orgRank} anyReservations={locations.length === 0 || locations.some((l) => l.reservationsEnabled !== false)} />
             <NotificationsBell />
             <div className="hidden text-right lg:block">
               <p className="text-sm font-medium leading-tight text-text">{user.name ?? user.email ?? "Staff"}</p>
