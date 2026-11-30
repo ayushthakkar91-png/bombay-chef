@@ -6,6 +6,10 @@ import { getServiceClient } from "@/lib/supabase/clients";
 import { flags } from "@/lib/flags";
 import {
   pointsForPence,
+  penceToPoints,
+  MIN_REDEEM_PENCE,
+  WELCOME_DISCOUNT_PERCENT,
+  WELCOME_EXPIRY_DAYS,
   tierForLifetime,
   tierRank,
   TIER_LABEL,
@@ -193,6 +197,82 @@ export async function redeemReward(customerId: string, rewardId: string): Promis
   }
 
   return { ok: true, code };
+}
+
+/**
+ * Turn points into money off: 1 point = 10p, from £5 upward in whole pounds.
+ * Debits the points and mints a personal fixed-amount voucher the customer
+ * enters at checkout. The amount is validated here — the account page is a
+ * browser, and a browser can ask for anything.
+ */
+export async function redeemPointsForMoney(customerId: string, pence: number): Promise<RedeemResult> {
+  if (!flags.loyalty) return { ok: false, error: "Rewards aren't available right now." };
+  const supabase = getServiceClient();
+  if (!supabase) return { ok: false, error: "Unavailable." };
+
+  if (!Number.isInteger(pence) || pence < MIN_REDEEM_PENCE || pence % 100 !== 0) {
+    return { ok: false, error: `Choose a whole number of pounds, from £${MIN_REDEEM_PENCE / 100}.` };
+  }
+  const points = penceToPoints(pence);
+
+  const { data: account } = await supabase.from("loyalty_accounts").select("points_balance").eq("customer_id", customerId).maybeSingle();
+  const balance = (account?.points_balance as number) ?? 0;
+  if (balance < points) return { ok: false, error: `That needs ${points} points — you have ${balance}.` };
+
+  // Debit first (append-only ledger; trigger updates the balance).
+  const { error: debitErr } = await supabase.from("loyalty_ledger").insert({
+    customer_id: customerId,
+    delta: -points,
+    reason: "redeem",
+    note: `£${(pence / 100).toFixed(2)} off`,
+  });
+  if (debitErr) return { ok: false, error: "Couldn't redeem — please try again." };
+
+  const code = voucherCode("PTS");
+  const ends = new Date(Date.now() + VOUCHER_EXPIRY_DAYS * 86400000).toISOString();
+  const { error: mintErr } = await supabase.from("promo_codes").insert({
+    code,
+    kind: "fixed",
+    value: pence,
+    customer_id: customerId,
+    global_limit: 1,
+    is_active: true,
+    ends_at: ends,
+  });
+  if (mintErr) {
+    await supabase.from("loyalty_ledger").insert({ customer_id: customerId, delta: points, reason: "adjustment", note: "redeem rollback" });
+    return { ok: false, error: "Couldn't issue your voucher — points refunded, please retry." };
+  }
+  return { ok: true, code };
+}
+
+/**
+ * A new customer's welcome: 10% off their first order, as a personal
+ * single-use voucher valid for 30 days. Called once, when the customer row
+ * is first created, so a returning customer who re-registers gets nothing.
+ * Returns the code so it can go in the welcome email.
+ */
+export async function issueWelcomeVoucher(customerId: string): Promise<string | null> {
+  const supabase = getServiceClient();
+  if (!supabase) return null;
+  const { data: existing } = await supabase.from("promo_codes").select("code").eq("customer_id", customerId).like("code", "WELCOME-%").limit(1);
+  if (existing?.length) return existing[0].code as string;
+  const code = voucherCode("WELCOME");
+  const ends = new Date(Date.now() + WELCOME_EXPIRY_DAYS * 86400000).toISOString();
+  const { error } = await supabase.from("promo_codes").insert({
+    code,
+    kind: "percent",
+    value: WELCOME_DISCOUNT_PERCENT,
+    customer_id: customerId,
+    global_limit: 1,
+    is_active: true,
+    ends_at: ends,
+  });
+  if (error) {
+    console.error("[loyalty] could not issue welcome voucher", error.message);
+    return null;
+  }
+  return code;
 }
 
 /** Issue a birthday voucher (percent off), once per year, with an email. */

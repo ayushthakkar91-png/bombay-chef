@@ -427,10 +427,11 @@ function renderInner(
           "Welcome",
           `<p style="font-size:16px;line-height:1.7;">${hi}</p>
            <p style="font-size:16px;line-height:1.7;">Thank you for joining us. We'll share the occasional story from our kitchens, new dishes, and a few things worth coming in for — nothing more.</p>
-           ${p.ctaUrl ? `<p style="margin-top:8px;">${button(p.ctaUrl, "Explore the menu")}</p>` : ""}
+           ${p.code ? `<p style="font-size:16px;line-height:1.7;">To start you off, <strong>10% off your first order</strong>. Use code <strong style="letter-spacing:1px;">${p.code}</strong> at checkout — valid for 30 days.</p>` : ""}
+           ${p.ctaUrl ? `<p style="margin-top:8px;">${button(p.ctaUrl, p.code ? "Order now" : "Explore the menu")}</p>` : ""}
            ${unsub(p.unsubscribeUrl)}`,
         ),
-        text: `${hi}\n\nThank you for joining us at Bombay Bicycle Chef.${p.unsubscribeUrl ? `\n\nUnsubscribe: ${p.unsubscribeUrl}` : ""}`,
+        text: `${hi}\n\nThank you for joining us at Bombay Bicycle Chef.${p.code ? `\n\nTo start you off, 10% off your first order: use code ${p.code} at checkout, valid for 30 days.` : ""}${p.unsubscribeUrl ? `\n\nUnsubscribe: ${p.unsubscribeUrl}` : ""}`,
       };
 
     case "abandoned_cart":

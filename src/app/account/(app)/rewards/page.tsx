@@ -2,8 +2,9 @@ import { requireCustomer } from "@/lib/auth/customer";
 import { flags } from "@/lib/flags";
 import { getMyLoyalty, listMyVouchers, listMyLedger, listCatalogue } from "@/lib/repositories/loyalty";
 import { ensureMemberCard } from "@/lib/loyalty/service";
-import { TIER_LABEL, nextTier } from "@/lib/loyalty/constants";
+import { TIER_LABEL, nextTier, pointsToPence } from "@/lib/loyalty/constants";
 import { RewardsCatalogue } from "@/components/account/RewardsCatalogue";
+import { UsePoints } from "@/components/account/UsePoints";
 import { MembershipCard } from "@/components/account/MembershipCard";
 
 const dt = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" }).format(new Date(iso));
@@ -52,15 +53,21 @@ export default async function RewardsPage() {
         <div className="bg-[#2A211C] text-[#F6F2EA] p-8 text-center">
           <p className="text-[#B08A3E] text-[12px] tracking-[0.25em] uppercase font-sans font-semibold mb-2">{TIER_LABEL[loyalty.tier]} member</p>
           <p className="font-serif text-[56px] leading-none">{loyalty.pointsBalance}</p>
-          <p className="text-[#F6F2EA]/70 font-sans text-[14px] mt-2">points · worth £{(loyalty.pointsBalance / 100).toFixed(2)}</p>
+          <p className="text-[#F6F2EA]/70 font-sans text-[14px] mt-2">points · worth £{(pointsToPence(loyalty.pointsBalance) / 100).toFixed(2)}</p>
           {next && <p className="text-[#F6F2EA]/60 font-sans text-[13px] mt-4">{next.needed} more points to {TIER_LABEL[next.tier]}</p>}
           <p className="text-[#F6F2EA]/50 font-sans text-[12px] mt-4">Earn 1 point for every £1 spent on food.</p>
         </div>
       )}
 
+      {/* Points to money off: 1 point = 10p, from £5 */}
+      <section>
+        <h2 className="font-serif text-[24px] text-[#2B221D] mb-4">Use your points</h2>
+        <UsePoints balance={loyalty.pointsBalance} />
+      </section>
+
       {/* Catalogue */}
       <section>
-        <h2 className="font-serif text-[24px] text-[#2B221D] mb-4">Redeem your points</h2>
+        <h2 className="font-serif text-[24px] text-[#2B221D] mb-4">Rewards</h2>
         <RewardsCatalogue rewards={catalogue} balance={loyalty.pointsBalance} tier={loyalty.tier} />
       </section>
 

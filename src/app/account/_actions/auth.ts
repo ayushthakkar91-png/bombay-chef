@@ -5,7 +5,9 @@ import { headers } from "next/headers";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
 import { subscribeContact } from "@/lib/marketing/contacts";
-import { earnForOrder } from "@/lib/loyalty/service";
+import { earnForOrder, issueWelcomeVoucher } from "@/lib/loyalty/service";
+import { enqueueEmail } from "@/lib/notifications/outbox";
+import { siteUrl } from "@/lib/format";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
 import { rateLimit } from "@/lib/ratelimit";
 
@@ -28,7 +30,30 @@ async function linkAndEnsure(userId: string, email: string | null, marketing: bo
   const service = getServiceClient();
   if (!service || !email) return;
 
-  await service.from("customers").upsert({ id: userId }, { onConflict: "id", ignoreDuplicates: true });
+  // First time this person has had an account? ignoreDuplicates returns the
+  // row only when it was actually inserted, which is the one moment a welcome
+  // offer belongs — a returning customer re-registering gets nothing.
+  const { data: created } = await service
+    .from("customers")
+    .upsert({ id: userId }, { onConflict: "id", ignoreDuplicates: true })
+    .select("id");
+  if (created?.length) {
+    const code = await issueWelcomeVoucher(userId);
+    if (code) {
+      // 10% off their first order, in their inbox straight away. This is an
+      // account email, not marketing — it goes whether or not they ticked the
+      // box; it carries no unsubscribe link because there is nothing to
+      // unsubscribe from.
+      const { data: profile } = await service.from("profiles").select("full_name").eq("id", userId).maybeSingle();
+      await enqueueEmail({
+        template: "marketing_welcome",
+        to: email,
+        toName: (profile?.full_name as string | null) ?? undefined,
+        payload: { guestName: (profile?.full_name as string | null) ?? undefined, code, ctaUrl: `${siteUrl()}/order` },
+        customerId: userId,
+      });
+    }
+  }
 
   // Claim prior guest orders/reservations placed with this (now verified) email.
   const { data: linkedOrders } = await service.from("orders").update({ customer_id: userId }).is("customer_id", null).ilike("contact_email", email).select("id, status");
