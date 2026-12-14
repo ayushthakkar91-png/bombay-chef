@@ -1,12 +1,13 @@
 import { AlertTriangle, ShoppingBag, CalendarDays, Gift, Award } from "lucide-react";
 
 import { getStaffContext } from "@/lib/auth/dal";
-import { getDashboardData } from "@/lib/repositories/dashboard";
+import { getDashboardData, getBranchBreakdown } from "@/lib/repositories/dashboard";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { Panel } from "@/components/admin/ui";
 import { Figure, Delta, FigureStrip } from "@/components/admin/dashboard/parts";
 import { RevenueChart } from "@/components/admin/dashboard/RevenueChart";
+import { BranchBreakdown } from "@/components/admin/dashboard/BranchBreakdown";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 
 const gbp = (p: number) => `£${Math.round(p / 100).toLocaleString("en-GB")}`;
@@ -36,6 +37,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const data = await getDashboardData(nowMs, branch?.id ?? null);
   const firstName = ctx?.fullName?.split(" ")[0] ?? null;
   const where = branch?.name ?? "All branches";
+
+  // Branch against branch, for a login that can actually see more than one.
+  // With a single branch the table would be one row restating the figures
+  // directly above it.
+  const multiBranch = scoped.length > 1;
+  const breakdown = multiBranch
+    ? (await getBranchBreakdown(nowMs, scope)).map((r) => ({
+        ...r,
+        name: scoped.find((l) => l.id === r.locationId)?.name ?? "Unknown branch",
+      }))
+    : [];
 
   return (
     <>
@@ -148,6 +160,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           )}
         </Panel>
       </div>
+
+      {multiBranch && (
+        <div className="mt-6">
+          <Panel title="Branch breakdown" description="Last 30 days. Not affected by the branch switcher.">
+            <BranchBreakdown rows={breakdown} />
+          </Panel>
+        </div>
+      )}
 
       {/* The standing figures. These change slowly, so they sit quietly below
           today rather than competing with it. */}

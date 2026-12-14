@@ -20,6 +20,103 @@ export type DashboardData = {
   activity: ActivityItem[];
 };
 
+export type BranchRow = {
+  locationId: string;
+  revenuePence: number;
+  orders: number;
+  avgOrderPence: number;
+  /** Identities whose first order at these branches falls inside the window. */
+  newCustomers: number;
+};
+
+/**
+ * Branch-by-branch trading for the last 30 days.
+ *
+ * This deliberately ignores the header's branch switcher. The whole value
+ * of the table is comparing branches against each other, which a filtered
+ * version cannot do.
+ *
+ * A customer counts as new when the window holds their first order at these
+ * branches. Signed-in customers are identified by customer_id; guests, who
+ * have no customer row, by their contact email, so a repeat guest ordering
+ * under the same address is not counted as new each time. A guest who left
+ * neither is not counted at all, because there is no honest way to tell
+ * whether they have ordered before.
+ *
+ * locationIds scopes the whole calculation to the branches this login may
+ * see; null means every branch.
+ */
+export async function getBranchBreakdown(nowMs: number, locationIds: string[] | null): Promise<BranchRow[]> {
+  const supabase = getServiceClient();
+  if (!supabase) return [];
+  if (locationIds && locationIds.length === 0) return [];
+
+  const windowStartISO = new Date(nowMs - 30 * 86400000).toISOString();
+
+  const windowQ = supabase
+    .from("orders")
+    .select("location_id, customer_id, contact_email, total_pence, status, placed_at")
+    .not("placed_at", "is", null)
+    .gte("placed_at", windowStartISO)
+    .limit(20000);
+  // Everything before the window, to tell a first order from a repeat one.
+  // Only the identifying columns are read, so this stays small even as the
+  // order history grows.
+  const priorQ = supabase
+    .from("orders")
+    .select("customer_id, contact_email, status")
+    .not("placed_at", "is", null)
+    .lt("placed_at", windowStartISO)
+    .limit(50000);
+
+  const [windowRes, priorRes] = await Promise.all([
+    locationIds ? windowQ.in("location_id", locationIds) : windowQ,
+    locationIds ? priorQ.in("location_id", locationIds) : priorQ,
+  ]);
+
+  const identity = (r: { customer_id: unknown; contact_email: unknown }): string | null => {
+    if (r.customer_id) return `id:${r.customer_id as string}`;
+    const email = (r.contact_email as string | null)?.trim().toLowerCase();
+    return email ? `em:${email}` : null;
+  };
+
+  const seenBefore = new Set<string>();
+  for (const r of priorRes.data ?? []) {
+    if (!REV.has(r.status as string)) continue;
+    const key = identity(r);
+    if (key) seenBefore.add(key);
+  }
+
+  // One pass for money and counts; a second for first orders, because a
+  // customer's first order in the window decides which branch gets credit.
+  const rows = new Map<string, BranchRow>();
+  const row = (id: string): BranchRow => {
+    let r = rows.get(id);
+    if (!r) { r = { locationId: id, revenuePence: 0, orders: 0, avgOrderPence: 0, newCustomers: 0 }; rows.set(id, r); }
+    return r;
+  };
+
+  const firstInWindow = new Map<string, { at: string; locationId: string }>();
+  for (const o of windowRes.data ?? []) {
+    if (!REV.has(o.status as string)) continue;
+    const locId = o.location_id as string;
+    const r = row(locId);
+    r.revenuePence += num(o.total_pence);
+    r.orders++;
+
+    const key = identity(o);
+    if (!key || seenBefore.has(key)) continue;
+    const at = o.placed_at as string;
+    const held = firstInWindow.get(key);
+    if (!held || at < held.at) firstInWindow.set(key, { at, locationId: locId });
+  }
+
+  for (const { locationId } of firstInWindow.values()) row(locationId).newCustomers++;
+  for (const r of rows.values()) r.avgOrderPence = r.orders ? Math.round(r.revenuePence / r.orders) : 0;
+
+  return [...rows.values()].sort((a, b) => b.revenuePence - a.revenuePence);
+}
+
 /** Lightweight recent-activity feed for the header notifications bell. */
 export async function listRecentActivity(nowMs: number, limit = 15): Promise<ActivityItem[]> {
   const supabase = getServiceClient();
