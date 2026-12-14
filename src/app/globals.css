@@ -93,3 +93,16 @@ button:disabled,
     animation: float-up linear infinite;
   }
 }
+
+/* Admin: chart bars and figures settle in on load rather than snapping in.
+   Transform and opacity only, so this stays off the layout/paint path.
+   Both are guarded by motion-safe: at the call site. */
+@keyframes grow-up {
+  from { transform: scaleY(0); opacity: 0; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes settle-in {
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}

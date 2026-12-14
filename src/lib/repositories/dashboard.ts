@@ -12,6 +12,10 @@ export type ActivityItem = { kind: "order" | "reservation" | "giftcard" | "loyal
 export type DashboardData = {
   todayRevenuePence: number; todayOrders: number; todayReservations: number; todayCovers: number;
   monthRevenuePence: number; returningCustomers: number; loyaltyMembers: number; giftCardSalesPence: number;
+  /** Derived from the same 30 days of orders — no extra queries. */
+  monthOrders: number; avgOrderPence: number;
+  /** Comparison figures, so a number on the dashboard can be read as up or down. */
+  yesterdayRevenuePence: number; last7Pence: number; prev7Pence: number;
   revenueByDay: { label: string; value: number }[];
   activity: ActivityItem[];
 };
@@ -55,13 +59,20 @@ export async function listRecentActivity(nowMs: number, limit = 15): Promise<Act
  */
 export async function getDashboardData(nowMs: number, locationId?: string | null): Promise<DashboardData> {
   const supabase = getServiceClient();
-  const empty: DashboardData = { todayRevenuePence: 0, todayOrders: 0, todayReservations: 0, todayCovers: 0, monthRevenuePence: 0, returningCustomers: 0, loyaltyMembers: 0, giftCardSalesPence: 0, revenueByDay: [], activity: [] };
+  const empty: DashboardData = { todayRevenuePence: 0, todayOrders: 0, todayReservations: 0, todayCovers: 0, monthRevenuePence: 0, returningCustomers: 0, loyaltyMembers: 0, giftCardSalesPence: 0, monthOrders: 0, avgOrderPence: 0, yesterdayRevenuePence: 0, last7Pence: 0, prev7Pence: 0, revenueByDay: [], activity: [] };
   if (!supabase) return empty;
 
   const todayISO = londonDateISO(new Date(nowMs));
   const todayStart = dateTimeToInstant(todayISO, 0, 0);
   const tomorrow = new Date(todayStart); tomorrow.setDate(tomorrow.getDate() + 1);
   const monthStart = new Date(nowMs - 30 * 86400000);
+  // Comparison windows. Every one of these sits inside the 30 days of orders
+  // already being fetched below, so the deltas cost nothing extra.
+  const yesterdayStart = new Date(todayStart); yesterdayStart.setDate(yesterdayStart.getDate() - 1);
+  const yesterdayStartISO = yesterdayStart.toISOString();
+  const todayStartISO = todayStart.toISOString();
+  const sevenStartISO = new Date(nowMs - 7 * 86400000).toISOString();
+  const fourteenStartISO = new Date(nowMs - 14 * 86400000).toISOString();
 
   // Scoped to one branch when the header's switcher names one.
   const ordersQ = supabase
@@ -89,14 +100,20 @@ export async function getDashboardData(nowMs: number, locationId?: string | null
 
   // Orders → today + month + 30-day series.
   const revByDay = new Map<string, number>();
-  let todayRevenue = 0, todayOrders = 0, monthRevenue = 0;
+  let todayRevenue = 0, todayOrders = 0, monthRevenue = 0, monthOrders = 0;
+  let yesterdayRevenue = 0, last7 = 0, prev7 = 0;
   const recentOrders = [...(orders.data ?? [])].sort((a, b) => (b.placed_at as string).localeCompare(a.placed_at as string)).slice(0, 8);
   for (const o of orders.data ?? []) {
     if (!REV.has(o.status as string)) continue;
     const total = num(o.total_pence);
+    const at = o.placed_at as string;
     monthRevenue += total;
-    revByDay.set(londonDay(o.placed_at as string), (revByDay.get(londonDay(o.placed_at as string)) ?? 0) + total);
-    if ((o.placed_at as string) >= todayStart.toISOString()) { todayRevenue += total; todayOrders++; }
+    monthOrders++;
+    revByDay.set(londonDay(at), (revByDay.get(londonDay(at)) ?? 0) + total);
+    if (at >= todayStartISO) { todayRevenue += total; todayOrders++; }
+    else if (at >= yesterdayStartISO) yesterdayRevenue += total;
+    if (at >= sevenStartISO) last7 += total;
+    else if (at >= fourteenStartISO) prev7 += total;
   }
   const days = dayBuckets(monthStart.toISOString(), tomorrow.toISOString());
   const dayLabel = (d: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(`${d}T12:00:00`));
@@ -131,6 +148,11 @@ export async function getDashboardData(nowMs: number, locationId?: string | null
     returningCustomers: returningRes.count ?? 0,
     loyaltyMembers: loyaltyRes.count ?? 0,
     giftCardSalesPence: (gcSalesRes.data ?? []).reduce((s, g) => s + num(g.initial_pence), 0),
+    monthOrders,
+    avgOrderPence: monthOrders ? Math.round(monthRevenue / monthOrders) : 0,
+    yesterdayRevenuePence: yesterdayRevenue,
+    last7Pence: last7,
+    prev7Pence: prev7,
     revenueByDay,
     activity: activity.slice(0, 12),
   };
