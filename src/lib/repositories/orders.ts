@@ -2,6 +2,7 @@ import "server-only";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
 import { LIVE_STATUSES, type OrderStatus, type Fulfilment } from "@/lib/ordering/constants";
+import { dateTimeToInstant } from "@/lib/reservations/time";
 
 export type OrderLine = {
   name: string;
@@ -18,6 +19,8 @@ export type Order = {
   locationId: string;
   fulfilment: Fulfilment;
   status: OrderStatus;
+  /** How the customer chose to pay. Never null: the database refuses it. */
+  paymentMethod: "cash" | "card";
   subtotalPence: number;
   discountPence: number;
   deliveryFeePence: number;
@@ -66,6 +69,7 @@ function map(r: Record<string, unknown>): Order {
     locationId: r.location_id as string,
     fulfilment: r.fulfilment as Fulfilment,
     status: r.status as OrderStatus,
+    paymentMethod: r.payment_method === "cash" ? "cash" : "card",
     subtotalPence: (r.subtotal_pence as number) ?? 0,
     discountPence: (r.discount_pence as number) ?? 0,
     deliveryFeePence: (r.delivery_fee_pence as number) ?? 0,
@@ -148,18 +152,124 @@ export async function listOrders(
  * "1–10 of 123". The history screen used to fetch 200 rows and show them all
  * — slow at every branch and getting slower every day.
  */
+export type PaymentMethod = "cash" | "card";
+
+/**
+ * What the history screen is asking for.
+ *
+ * Every field is optional and an omitted field means "no restriction", so
+ * an empty object is the unfiltered history. An empty ARRAY is different
+ * and deliberate: it means the staff member unticked every box in that
+ * group, which can only match nothing, and saying so is more honest than
+ * quietly showing them everything.
+ */
+export type OrderFilters = {
+  statuses?: OrderStatus[];
+  payments?: PaymentMethod[];
+  fulfilments?: Fulfilment[];
+  /** London calendar days, inclusive at both ends: "2026-12-01". */
+  from?: string;
+  to?: string;
+  /** Order code, customer name, email or phone. */
+  q?: string;
+};
+
+/**
+ * PostgREST reads `or=(a.ilike.x,b.ilike.y)` positionally, so a comma or a
+ * bracket typed into the search box would be read as syntax rather than as
+ * text. Stripping them keeps a stray character from turning into a broken
+ * query, and the wildcards go too so a lone "%" does not match everything.
+ */
+function searchSafe(raw: string): string {
+  return raw.replace(/[,()%_\\]/g, " ").trim().slice(0, 80);
+}
+
+type AnyQuery = {
+  in: (col: string, vals: readonly string[]) => AnyQuery;
+  gte: (col: string, v: string) => AnyQuery;
+  lt: (col: string, v: string) => AnyQuery;
+  or: (expr: string) => AnyQuery;
+};
+
+/** The filters, applied identically to the page query and the totals query. */
+function applyOrderFilters<Q extends AnyQuery>(query: Q, f: OrderFilters): Q {
+  let q = query;
+  if (f.statuses) q = q.in("status", f.statuses) as Q;
+  if (f.payments) q = q.in("payment_method", f.payments) as Q;
+  if (f.fulfilments) q = q.in("fulfilment", f.fulfilments) as Q;
+  if (f.from) q = q.gte("created_at", dateTimeToInstant(f.from, 0, 0).toISOString()) as Q;
+  if (f.to) {
+    // Inclusive of the whole closing day: everything before the next midnight.
+    const next = new Date(dateTimeToInstant(f.to, 0, 0));
+    next.setDate(next.getDate() + 1);
+    q = q.lt("created_at", next.toISOString()) as Q;
+  }
+  const term = f.q ? searchSafe(f.q) : "";
+  if (term) {
+    q = q.or(
+      `code.ilike.*${term}*,contact_name.ilike.*${term}*,contact_email.ilike.*${term}*,contact_phone.ilike.*${term}*`,
+    ) as Q;
+  }
+  return q;
+}
+
+/** True when a filter can match nothing at all, so no query is worth running. */
+function filtersMatchNothing(f: OrderFilters): boolean {
+  return f.statuses?.length === 0 || f.payments?.length === 0 || f.fulfilments?.length === 0;
+}
+
+/**
+ * One page of history, newest first, with the total so the page can say
+ * "1–10 of 123". The history screen used to fetch 200 rows and show them all
+ * — slow at every branch and getting slower every day.
+ */
 export async function listOrdersPage(
   locationId: string,
-  opts: { statuses?: OrderStatus[]; page: number; pageSize: number },
+  opts: OrderFilters & { page: number; pageSize: number },
 ): Promise<{ orders: Order[]; total: number }> {
   const supabase = await getUserClient();
   if (!supabase) return { orders: [], total: 0 };
+  if (filtersMatchNothing(opts)) return { orders: [], total: 0 };
   const page = Math.max(1, Math.trunc(opts.page));
   const from = (page - 1) * opts.pageSize;
-  let q = supabase.from("orders").select(SELECT, { count: "exact" }).eq("location_id", locationId);
-  if (opts.statuses?.length) q = q.in("status", opts.statuses);
+  const base = supabase.from("orders").select(SELECT, { count: "exact" }).eq("location_id", locationId);
+  const q = applyOrderFilters(base as unknown as AnyQuery, opts) as unknown as typeof base;
   const { data, count } = await q.order("created_at", { ascending: false }).range(from, from + opts.pageSize - 1);
   return { orders: (data as Record<string, unknown>[] | null ?? []).map(map), total: count ?? 0 };
+}
+
+/**
+ * Money and counts across the WHOLE filtered set, not the page on screen.
+ *
+ * The page total answers "how many", but a manager narrowing to cash
+ * deliveries last week is asking how much — and summing ten rows of a
+ * hundred would answer a different question.
+ */
+export async function summariseOrders(
+  locationId: string,
+  filters: OrderFilters,
+): Promise<{ totalPence: number; orders: number; avgPence: number; cashPence: number; cardPence: number }> {
+  const empty = { totalPence: 0, orders: 0, avgPence: 0, cashPence: 0, cardPence: 0 };
+  const supabase = await getUserClient();
+  if (!supabase) return empty;
+  if (filtersMatchNothing(filters)) return empty;
+  const base = supabase.from("orders").select("total_pence, payment_method").eq("location_id", locationId).limit(20000);
+  const q = applyOrderFilters(base as unknown as AnyQuery, filters) as unknown as typeof base;
+  const { data } = await q;
+  const rows = (data as { total_pence: number | null; payment_method: string | null }[] | null) ?? [];
+  let totalPence = 0, cashPence = 0, cardPence = 0;
+  for (const r of rows) {
+    const t = r.total_pence ?? 0;
+    totalPence += t;
+    if (r.payment_method === "cash") cashPence += t; else cardPence += t;
+  }
+  return {
+    totalPence,
+    orders: rows.length,
+    avgPence: rows.length ? Math.round(totalPence / rows.length) : 0,
+    cashPence,
+    cardPence,
+  };
 }
 
 export async function getOrderAdmin(id: string): Promise<OrderDetail | null> {

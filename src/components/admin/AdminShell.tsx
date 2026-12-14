@@ -50,6 +50,8 @@ import {
   PackageSearch,
   Building2,
   Menu as MenuIcon,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   LogOut,
 } from "lucide-react";
@@ -59,6 +61,7 @@ import { isAdminPathEnabled } from "@/lib/admin/enabled-sections";
 import { ROLE_LABEL, type Role } from "@/lib/auth/roles";
 import { flags } from "@/lib/flags";
 import { Badge, cx } from "./primitives";
+import { useSidebarCollapsed } from "./useSidebarCollapsed";
 import { GlobalSearch, QuickActions, NotificationsBell, HeaderLocation } from "./header/HeaderTools";
 
 type NavItem = {
@@ -196,8 +199,12 @@ export function AdminShell({
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const nav = (
-    <nav className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 py-4">
+  // Collapsing the sidebar is a lasting preference, not a per-page one: a
+  // till in a narrow corner of the counter wants the room back every time.
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
+
+  const navFor = (compact: boolean) => (
+    <nav className={cx("flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto py-4", compact ? "px-2" : "px-3")}>
       {NAV.map((group, gi) => {
         const anyReservations = locations.length === 0 || locations.some((l) => l.reservationsEnabled !== false);
         const items = group.items.filter((i) =>
@@ -208,11 +215,14 @@ export function AdminShell({
         if (items.length === 0) return null;
         return (
           <div key={gi} className="flex flex-col gap-1">
-            {group.heading && (
+            {group.heading && !compact && (
               <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-body/70">
                 {group.heading}
               </p>
             )}
+            {/* Collapsed, the heading cannot be read, so a rule carries the
+                grouping instead of leaving the icons in one undivided run. */}
+            {group.heading && compact && gi > 0 && <div className="mx-2 mb-1 border-t border-sand" />}
             {items.map((item) => {
               const active = isActive(pathname, item.href);
               const Icon = item.icon;
@@ -222,15 +232,20 @@ export function AdminShell({
                   href={item.href}
                   onClick={() => setDrawerOpen(false)}
                   aria-current={active ? "page" : undefined}
+                  // Collapsed, the label is gone from view but must stay
+                  // available to a screen reader and to the hover tooltip.
+                  title={compact ? item.label : undefined}
+                  aria-label={compact ? item.label : undefined}
                   className={cx(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+                    "flex items-center rounded-md text-sm transition-colors",
+                    compact ? "justify-center p-2.5" : "gap-3 px-3 py-2",
                     active
                       ? "bg-primary/8 font-medium text-primary"
                       : "text-body hover:bg-sand/50 hover:text-text",
                   )}
                 >
                   <Icon className="h-4.5 w-4.5 shrink-0" strokeWidth={1.75} />
-                  {item.label}
+                  {!compact && item.label}
                 </Link>
               );
             })}
@@ -240,20 +255,37 @@ export function AdminShell({
     </nav>
   );
 
-  const brand = (
-    <Link href="/admin" className="flex flex-col px-5 py-4" onClick={() => setDrawerOpen(false)}>
-      <span className="font-serif text-lg leading-none text-text">Bombay Bicycle Chef</span>
-      <span className="mt-1 text-[11px] uppercase tracking-[0.2em] text-brass">Management</span>
-    </Link>
-  );
+  const brandFor = (compact: boolean) =>
+    compact ? (
+      <Link
+        href="/admin"
+        title="Bombay Bicycle Chef"
+        aria-label="Bombay Bicycle Chef management home"
+        className="flex items-center justify-center py-4"
+        onClick={() => setDrawerOpen(false)}
+      >
+        <span className="font-serif text-lg leading-none text-text">BBC</span>
+      </Link>
+    ) : (
+      <Link href="/admin" className="flex flex-col px-5 py-4" onClick={() => setDrawerOpen(false)}>
+        <span className="font-serif text-lg leading-none text-text">Bombay Bicycle Chef</span>
+        <span className="mt-1 text-[11px] uppercase tracking-[0.2em] text-brass">Management</span>
+      </Link>
+    );
 
   return (
     <div className="min-h-screen bg-bg text-text">
       {/* Desktop / tablet sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-sand bg-surface md:flex">
-        {brand}
+      <aside
+        className={cx(
+          "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-sand bg-surface md:flex",
+          "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
+          collapsed ? "w-[4.5rem]" : "w-64",
+        )}
+      >
+        {brandFor(collapsed)}
         <div className="border-t border-sand" />
-        {nav}
+        {navFor(collapsed)}
       </aside>
 
       {/* Mobile drawer */}
@@ -262,7 +294,7 @@ export function AdminShell({
           <div className="absolute inset-0 bg-text/40" onClick={() => setDrawerOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-sand bg-surface">
             <div className="flex items-center justify-between pr-2">
-              {brand}
+              {brandFor(false)}
               <button
                 type="button"
                 aria-label="Close menu"
@@ -273,13 +305,18 @@ export function AdminShell({
               </button>
             </div>
             <div className="border-t border-sand" />
-            {nav}
+            {navFor(false)}
           </aside>
         </div>
       )}
 
       {/* Main column */}
-      <div className="md:pl-64">
+      <div
+        className={cx(
+          "motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-out",
+          collapsed ? "md:pl-[4.5rem]" : "md:pl-64",
+        )}
+      >
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-sand bg-surface/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/75 md:px-8">
           <button
             type="button"
@@ -290,23 +327,42 @@ export function AdminShell({
             <MenuIcon className="h-5 w-5" />
           </button>
 
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-pressed={collapsed}
+            aria-label={collapsed ? "Expand the menu" : "Collapse the menu"}
+            title={collapsed ? "Expand the menu" : "Collapse the menu"}
+            className="hidden rounded-md p-2 text-body transition-colors hover:bg-sand/60 hover:text-text md:inline-flex"
+          >
+            {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+          </button>
+
+          {/* Which branch you are managing is the first thing to read, so it
+              sits at the start of the bar rather than lost among the tools. */}
+          <HeaderLocation locations={locations} />
+
           <GlobalSearch />
 
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
-            <HeaderLocation locations={locations} />
             <QuickActions orgRank={orgRank} anyReservations={locations.length === 0 || locations.some((l) => l.reservationsEnabled !== false)} />
             <NotificationsBell />
-            <div className="hidden text-right lg:block">
-              <p className="text-sm font-medium leading-tight text-text">{user.name ?? user.email ?? "Staff"}</p>
-              <p className="text-xs leading-tight text-body">{ROLE_LABEL[topRole]}</p>
+            {/* Who is signed in, and as what. The role was printed twice
+                here — once under the name and again as a badge beside it —
+                which read as a glitch and pushed "Sign out" onto two lines. */}
+            <div className="hidden min-w-0 text-right lg:block">
+              <p className="truncate text-sm font-medium leading-tight text-text">{user.name ?? user.email ?? "Staff"}</p>
+              <p className="truncate text-xs leading-tight text-body">{ROLE_LABEL[topRole]}</p>
             </div>
-            <span className="hidden sm:inline-flex"><Badge tone="accent">{ROLE_LABEL[topRole]}</Badge></span>
+            <span className="hidden sm:inline-flex lg:hidden">
+              <Badge tone="accent">{ROLE_LABEL[topRole]}</Badge>
+            </span>
             <form action={logout}>
               <button
                 type="submit"
-                className="flex items-center gap-1.5 rounded-md border border-sand px-3 py-1.5 text-sm text-body transition-colors hover:bg-sand/50 hover:text-text"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-md border border-sand px-3 py-1.5 text-sm text-body transition-colors hover:bg-sand/50 hover:text-text active:scale-[0.98]"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-4 w-4 shrink-0" />
                 <span className="hidden sm:inline">Sign out</span>
               </button>
             </form>

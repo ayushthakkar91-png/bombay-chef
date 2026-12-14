@@ -105,7 +105,7 @@ export function Badge({
     accent: "bg-brass/15 text-[#6b5418]",
   } as const;
   return (
-    <span className={cx("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium", tones[tone])}>
+    <span className={cx("inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium", tones[tone])}>
       {children}
     </span>
   );

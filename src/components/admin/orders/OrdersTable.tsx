@@ -33,7 +33,7 @@ export function OrdersTable({ orders, locationId }: { orders: Order[]; locationI
       <table className="w-full border-collapse">
         <thead className="border-b border-sand bg-bg/40">
           <tr>
-            <Th>Order</Th><Th>Placed</Th><Th>Type</Th><Th>Customer</Th><Th className="text-right">Total</Th><Th>Status</Th><Th className="w-px" />
+            <Th>Order</Th><Th>Placed</Th><Th>Type</Th><Th>Payment</Th><Th>Customer</Th><Th className="text-right">Total</Th><Th>Status</Th><Th className="w-px" />
           </tr>
         </thead>
         <tbody className="divide-y divide-sand">
@@ -42,6 +42,13 @@ export function OrdersTable({ orders, locationId }: { orders: Order[]; locationI
               <Td className="font-medium">{o.code}</Td>
               <Td className="text-body">{dt(o.placedAt ?? o.createdAt)}</Td>
               <Td className="capitalize text-body">{o.fulfilment}</Td>
+              {/* Cash is called out because it is money still to be
+                  collected at the door, not a payment already taken. */}
+              <Td>
+                {o.paymentMethod === "cash"
+                  ? <Badge tone="on">Cash</Badge>
+                  : <span className="text-body">Card</span>}
+              </Td>
               <Td className="text-body">{o.contactName ?? "—"}</Td>
               <Td className="text-right tabular-nums">{money(o.totalPence)}</Td>
               <Td><Badge tone={TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge></Td>
