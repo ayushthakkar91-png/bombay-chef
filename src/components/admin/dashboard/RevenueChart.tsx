@@ -5,6 +5,16 @@ import { useState } from "react";
 type Day = { label: string; value: number };
 
 /**
+ * Values arrive as pence and are formatted here, inside the client bundle.
+ *
+ * This deliberately does not take a `format` prop. A Server Component
+ * cannot hand a function across the client boundary — React cannot
+ * serialize it — and doing so fails the whole page at request time with a
+ * bare "A server error occurred", which is a long way from the cause.
+ */
+const gbp = (pence: number) => `£${Math.round(pence / 100).toLocaleString("en-GB")}`;
+
+/**
  * Revenue over time, with a readout.
  *
  * The previous chart put the figure in a `title` attribute, so reading one
@@ -15,11 +25,9 @@ type Day = { label: string; value: number };
  */
 export function RevenueChart({
   data,
-  format,
   height = 220,
 }: {
   data: Day[];
-  format: (n: number) => string;
   height?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -43,14 +51,14 @@ export function RevenueChart({
     <div className="px-5 pb-5 pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div>
-          <p className="text-2xl font-semibold tabular-nums leading-none text-text">{format(shown.value)}</p>
+          <p className="text-2xl font-semibold tabular-nums leading-none text-text">{gbp(shown.value)}</p>
           <p className="mt-1 text-xs text-body">
             {shown.label}
             {isLatest && <span className="text-body/60"> · latest</span>}
           </p>
         </div>
         <p className="text-xs text-body/70">
-          Daily average <span className="font-medium tabular-nums text-body">{format(Math.round(avg))}</span>
+          Daily average <span className="font-medium tabular-nums text-body">{gbp(Math.round(avg))}</span>
         </p>
       </div>
 

@@ -111,7 +111,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </div>
           }
         >
-          <RevenueChart data={data.revenueByDay} format={gbp} height={220} />
+          <RevenueChart data={data.revenueByDay} height={220} />
         </Panel>
 
         <Panel title="Recent activity">
