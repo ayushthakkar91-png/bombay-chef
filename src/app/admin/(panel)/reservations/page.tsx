@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { Search, X, Armchair } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 import { requireStaff } from "@/lib/auth/dal";
+import { rankAt } from "@/lib/auth/roles";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { listReservationsBetween, searchReservations } from "@/lib/repositories/reservations";
 import { dateTimeToInstant, londonDateISO, formatInstantDate } from "@/lib/reservations/time";
 import { PageHeader, Stat } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
+import { ReservationsNav } from "@/components/admin/reservations/ReservationsNav";
 import { DateNav } from "@/components/admin/reservations/DateNav";
 import { BookingsTable } from "@/components/admin/reservations/BookingsTable";
 
@@ -50,18 +52,12 @@ export default async function AdminReservationsPage({
       <PageHeader
         title="Bookings"
         description={query ? `Search results for “${query}”` : formatInstantDate(dateTimeToInstant(date, 12, 0))}
-        actions={
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/admin/reservations/tables?loc=${locId}`}
-              className="inline-flex items-center gap-1.5 rounded-md border border-sand bg-surface px-3 py-2 text-sm text-text hover:bg-bg/40"
-            >
-              <Armchair className="h-4 w-4" /> Times &amp; capacity
-            </Link>
-            <LocationSwitcher locations={scoped} current={locId} />
-          </div>
-        }
+        actions={<LocationSwitcher locations={scoped} current={locId} />}
       />
+
+      {/* Times and capacity used to be a lone button up here. It is one of
+          the four reservation views, so it belongs in the row with them. */}
+      <ReservationsNav current="/admin/reservations" locationId={locId} orgRank={rankAt(ctx.grants, null)} />
 
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {!query && <DateNav date={date} />}

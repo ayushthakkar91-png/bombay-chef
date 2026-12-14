@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { after } from "next/server";
-import { ArrowRight, ChefHat, Clock } from "lucide-react";
+import { ArrowRight, ChefHat, ListOrdered, PhoneCall, Printer } from "lucide-react";
 
 import { requireStaff } from "@/lib/auth/dal";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
@@ -11,6 +11,13 @@ import { dispatchAllNotifications, reconcileRecentPending } from "@/lib/ordering
 import { PageHeader, Stat } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
 import { OrderingToggle } from "@/components/admin/orders/OrderingToggle";
+
+const DESTINATIONS = [
+  { href: "/admin/orders/new", label: "New order", description: "Take an order over the phone", icon: PhoneCall },
+  { href: "/admin/orders/live", label: "Live orders", description: "Work the kitchen queue", icon: ChefHat },
+  { href: "/admin/orders/history", label: "Order history", description: "Search, filter, refunds and totals", icon: ListOrdered },
+  { href: "/admin/orders/print", label: "Kitchen printer", description: "Check the till printer", icon: Printer },
+] as const;
 
 export default async function OrdersOverviewPage({
   searchParams,
@@ -51,22 +58,26 @@ export default async function OrdersOverviewPage({
         <Stat label="Live total" value={live.length} />
       </div>
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        <Link href={`/admin/orders/live?loc=${locId}`} className="group flex items-center justify-between gap-4 rounded-lg border border-sand bg-surface p-5 transition-colors hover:border-brass/50 hover:bg-bg/30">
-          <div className="flex items-center gap-3">
-            <ChefHat className="h-6 w-6 text-brass" strokeWidth={1.5} />
-            <div><p className="font-medium text-text">Live orders</p><p className="text-sm text-body">Work the kitchen queue</p></div>
-          </div>
-          <ArrowRight className="h-4 w-4 text-body transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-        </Link>
-        <Link href={`/admin/orders/history?loc=${locId}`} className="group flex items-center justify-between gap-4 rounded-lg border border-sand bg-surface p-5 transition-colors hover:border-brass/50 hover:bg-bg/30">
-          <div className="flex items-center gap-3">
-            <Clock className="h-6 w-6 text-brass" strokeWidth={1.5} />
-            <div><p className="font-medium text-text">Order history</p><p className="text-sm text-body">Past orders & refunds</p></div>
-          </div>
-          <ArrowRight className="h-4 w-4 text-body transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-        </Link>
-      </div>
+      {/* The sidebar carries one Orders entry rather than five, so every
+          order screen has to be reachable from here. */}
+      <nav className="mt-8 grid gap-4 sm:grid-cols-2" aria-label="Order screens">
+        {DESTINATIONS.map((d) => (
+          <Link
+            key={d.href}
+            href={`${d.href}?loc=${locId}`}
+            className="group flex items-center justify-between gap-4 rounded-lg border border-sand bg-surface p-5 transition-colors hover:border-brass/50 hover:bg-bg/30"
+          >
+            <span className="flex items-center gap-3">
+              <d.icon className="h-6 w-6 shrink-0 text-brass" strokeWidth={1.5} />
+              <span>
+                <span className="block font-medium text-text">{d.label}</span>
+                <span className="block text-sm text-body">{d.description}</span>
+              </span>
+            </span>
+            <ArrowRight className="h-4 w-4 shrink-0 text-body transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+          </Link>
+        ))}
+      </nav>
     </>
   );
 }

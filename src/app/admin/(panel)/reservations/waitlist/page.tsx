@@ -1,9 +1,11 @@
 import { requireStaff } from "@/lib/auth/dal";
+import { rankAt } from "@/lib/auth/roles";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { listWaitlist } from "@/lib/repositories/reservations";
 import { PageHeader } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
+import { ReservationsNav } from "@/components/admin/reservations/ReservationsNav";
 import { WaitlistManager } from "@/components/admin/reservations/WaitlistManager";
 
 export default async function WaitlistPage({
@@ -34,6 +36,8 @@ export default async function WaitlistPage({
         description="Guests waiting for a table. Offer them a slot when one opens."
         actions={<LocationSwitcher locations={scoped} current={locId} />}
       />
+
+      <ReservationsNav current="/admin/reservations/waitlist" locationId={locId} orgRank={rankAt(ctx.grants, null)} />
       <WaitlistManager entries={entries} locationId={locId} />
     </>
   );

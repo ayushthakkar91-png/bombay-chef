@@ -2,12 +2,14 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { requireStaff } from "@/lib/auth/dal";
+import { rankAt } from "@/lib/auth/roles";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { listReservationsBetween } from "@/lib/repositories/reservations";
 import { dateTimeToInstant, londonDateISO } from "@/lib/reservations/time";
 import { PageHeader } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
+import { ReservationsNav } from "@/components/admin/reservations/ReservationsNav";
 
 type View = "week" | "month";
 
@@ -92,6 +94,8 @@ export default async function CalendarPage({
   return (
     <>
       <PageHeader title="Calendar" actions={<LocationSwitcher locations={scoped} current={locId} />} />
+
+      <ReservationsNav current="/admin/reservations/calendar" locationId={locId} orgRank={rankAt(ctx.grants, null)} />
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

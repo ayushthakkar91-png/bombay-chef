@@ -8,18 +8,11 @@ import {
   Activity,
   UtensilsCrossed,
   FolderTree,
-  ListOrdered,
-  Printer,
   MapPin,
   ToggleRight,
   CalendarDays,
-  CalendarRange,
-  ClipboardList,
-  Armchair,
   ShoppingBag,
-  PhoneCall,
   ChefHat,
-  Clock,
   Users,
   Megaphone,
   Send,
@@ -84,6 +77,11 @@ type NavItem = {
    * could never hold anything.
    */
   needsReservations?: boolean;
+  /**
+   * "prefix" keeps the entry lit on its own sub-pages. Only for a link that
+   * stands for a whole section, so a child route cannot light up a sibling.
+   */
+  match?: "exact" | "prefix";
 };
 type NavGroup = { heading?: string; items: NavItem[] };
 
@@ -98,20 +96,19 @@ const NAV: NavGroup[] = [
       { href: "/admin/enquiries", label: "Enquiries", icon: Mail, minRank: 4, orgWide: true },
       { href: "/admin/operations", label: "Daily service", icon: Gauge, minRank: 2, orgWide: true },
       { href: "/admin/kitchen", label: "Kitchen", icon: ChefHat, minRank: 1 },
-      { href: "/admin/orders", label: "Orders", icon: ShoppingBag, minRank: 1 },
-      { href: "/admin/orders/new", label: "New order", icon: PhoneCall, minRank: 1 },
-      { href: "/admin/orders/live", label: "Live orders", icon: Clock, minRank: 1 },
-      { href: "/admin/orders/history", label: "Order history", icon: ListOrdered, minRank: 1 },
-      { href: "/admin/orders/print", label: "Kitchen printer", icon: Printer, minRank: 1 },
+      // One entry, not five. Taking a phone order, working the queue,
+      // looking up a past order and checking the printer are all the same
+      // job; the Orders page is where you choose between them.
+      { href: "/admin/orders", label: "Orders", icon: ShoppingBag, minRank: 1, match: "prefix" },
     ],
   },
   {
     heading: "Customers",
     items: [
-      { href: "/admin/reservations", label: "Reservations", icon: CalendarDays, minRank: 1, needsReservations: true },
-      { href: "/admin/reservations/calendar", label: "Calendar", icon: CalendarRange, minRank: 1, needsReservations: true },
-      { href: "/admin/reservations/waitlist", label: "Waitlist", icon: ClipboardList, minRank: 1, needsReservations: true },
-      { href: "/admin/reservations/tables", label: "Tables & hours", icon: Armchair, minRank: 2, orgWide: true, needsReservations: true },
+      // One entry for bookings. The calendar, the waitlist and the table
+      // settings are four views of the same bookings, so they live as tabs
+      // on the page rather than four lines of sidebar.
+      { href: "/admin/reservations", label: "Reservations", icon: CalendarDays, minRank: 1, needsReservations: true, match: "prefix" },
       { href: "/admin/customers", label: "Customers", icon: Users, minRank: 3, orgWide: true },
       { href: "/admin/reports/loyalty", label: "Loyalty", icon: Sparkles, minRank: 3, orgWide: true },
       { href: "/admin/giftcards", label: "Gift cards", icon: Gift, minRank: 3, orgWide: true },
@@ -174,10 +171,11 @@ const NAV: NavGroup[] = [
   },
 ];
 
-function isActive(pathname: string, href: string): boolean {
-  // Exact match — these nav groups are flat, so a child route shouldn't also
-  // light up its sibling parent (e.g. /admin/menu vs /admin/menu/items).
-  return pathname === href;
+function isActive(pathname: string, item: NavItem): boolean {
+  // Exact by default — these nav groups are flat, so a child route shouldn't
+  // also light up its sibling parent (e.g. /admin/menu vs /admin/menu/items).
+  if (item.match !== "prefix") return pathname === item.href;
+  return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
 export function AdminShell({
@@ -224,7 +222,7 @@ export function AdminShell({
                 grouping instead of leaving the icons in one undivided run. */}
             {group.heading && compact && gi > 0 && <div className="mx-2 mb-1 border-t border-sand" />}
             {items.map((item) => {
-              const active = isActive(pathname, item.href);
+              const active = isActive(pathname, item);
               const Icon = item.icon;
               return (
                 <Link
@@ -234,10 +232,6 @@ export function AdminShell({
                   aria-current={active ? "page" : undefined}
                   // Collapsed, the label is gone from view but must stay
                   // available to a screen reader and to the hover tooltip.
-                  // The rail truncates long labels, so the full one has to
-                  // stay reachable by hover and by screen reader.
-                  title={compact ? item.label : undefined}
-                  aria-label={compact ? item.label : undefined}
                   className={cx(
                     "relative flex text-sm transition-colors",
                     compact
@@ -253,7 +247,12 @@ export function AdminShell({
                 >
                   <Icon className={cx("shrink-0", compact ? "h-5 w-5" : "h-4.5 w-4.5")} strokeWidth={1.75} />
                   {compact ? (
-                    <span className="w-full truncate text-center text-[10px] leading-tight">{item.label}</span>
+                    // Wrapped, never clipped. "Order hi..." and "New or..."
+                    // made the rail guesswork; a second line costs less than
+                    // a name you cannot read.
+                    <span className="w-full text-balance break-words text-center text-[10px] leading-[1.25]">
+                      {item.label}
+                    </span>
                   ) : (
                     item.label
                   )}
@@ -291,7 +290,7 @@ export function AdminShell({
         className={cx(
           "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-sand bg-surface md:flex",
           "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
-          collapsed ? "w-[5.5rem]" : "w-64",
+          collapsed ? "w-[7rem]" : "w-64",
         )}
       >
         {brandFor(collapsed)}
@@ -325,7 +324,7 @@ export function AdminShell({
       <div
         className={cx(
           "motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-out",
-          collapsed ? "md:pl-[5.5rem]" : "md:pl-64",
+          collapsed ? "md:pl-[7rem]" : "md:pl-64",
         )}
       >
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-sand bg-surface/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/75 md:px-8">

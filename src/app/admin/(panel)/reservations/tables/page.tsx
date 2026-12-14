@@ -1,9 +1,11 @@
 import { requireRole } from "@/lib/auth/dal";
+import { rankAt } from "@/lib/auth/roles";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { listTables, listSlots, listBlocks } from "@/lib/repositories/reservations";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
+import { ReservationsNav } from "@/components/admin/reservations/ReservationsNav";
 import { TablesManager, type TableRow } from "@/components/admin/reservations/TablesManager";
 import { ServiceWindows, type SlotRow } from "@/components/admin/reservations/ServiceWindows";
 import { BlocksManager, type BlockRow } from "@/components/admin/reservations/BlocksManager";
@@ -40,6 +42,8 @@ export default async function TablesPage({
         description="Capacities, service windows and one-off closures for this branch."
         actions={<LocationSwitcher locations={scoped} current={locId} />}
       />
+
+      <ReservationsNav current="/admin/reservations/tables" locationId={locId} orgRank={rankAt(ctx.grants, null)} />
 
       <div className="flex flex-col gap-8">
         <section>
