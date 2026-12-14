@@ -234,18 +234,29 @@ export function AdminShell({
                   aria-current={active ? "page" : undefined}
                   // Collapsed, the label is gone from view but must stay
                   // available to a screen reader and to the hover tooltip.
+                  // The rail truncates long labels, so the full one has to
+                  // stay reachable by hover and by screen reader.
                   title={compact ? item.label : undefined}
                   aria-label={compact ? item.label : undefined}
                   className={cx(
-                    "flex items-center rounded-md text-sm transition-colors",
-                    compact ? "justify-center p-2.5" : "gap-3 px-3 py-2",
+                    "relative flex text-sm transition-colors",
+                    compact
+                      ? "flex-col items-center gap-1 rounded-md px-1 py-2.5"
+                      : "items-center gap-3 rounded-md px-3 py-2",
                     active
                       ? "bg-primary/8 font-medium text-primary"
                       : "text-body hover:bg-sand/50 hover:text-text",
+                    // A bar against the edge of the rail, where the eye
+                    // already is, rather than a tint that has to be noticed.
+                    active && compact && "before:absolute before:inset-y-1 before:-left-1 before:w-[3px] before:rounded-r-full before:bg-primary",
                   )}
                 >
-                  <Icon className="h-4.5 w-4.5 shrink-0" strokeWidth={1.75} />
-                  {!compact && item.label}
+                  <Icon className={cx("shrink-0", compact ? "h-5 w-5" : "h-4.5 w-4.5")} strokeWidth={1.75} />
+                  {compact ? (
+                    <span className="w-full truncate text-center text-[10px] leading-tight">{item.label}</span>
+                  ) : (
+                    item.label
+                  )}
                 </Link>
               );
             })}
@@ -280,7 +291,7 @@ export function AdminShell({
         className={cx(
           "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-sand bg-surface md:flex",
           "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
-          collapsed ? "w-[4.5rem]" : "w-64",
+          collapsed ? "w-[5.5rem]" : "w-64",
         )}
       >
         {brandFor(collapsed)}
@@ -314,7 +325,7 @@ export function AdminShell({
       <div
         className={cx(
           "motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-out",
-          collapsed ? "md:pl-[4.5rem]" : "md:pl-64",
+          collapsed ? "md:pl-[5.5rem]" : "md:pl-64",
         )}
       >
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-sand bg-surface/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/75 md:px-8">
