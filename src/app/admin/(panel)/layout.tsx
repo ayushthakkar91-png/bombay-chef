@@ -12,7 +12,10 @@ export const metadata: Metadata = {
 };
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
-  const ctx = await requireStaff();
+  // Both at once. The branch list does not depend on who is signed in —
+  // only the filtering below does — so waiting for one before starting the
+  // other spent a whole round trip for nothing.
+  const [ctx, allLocations] = await Promise.all([requireStaff(), listLocations(false)]);
 
   // Highest-ranked role held, for the top-bar badge + coarse nav gating.
   const topRole: Role = ROLES.reduce(
@@ -21,7 +24,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     "staff" as Role,
   );
 
-  const locations = filterScoped(await listLocations(false), scopedLocationIds(ctx)).map((l) => ({ id: l.id, slug: l.slug, name: l.name, reservationsEnabled: l.reservationsEnabled }));
+  const locations = filterScoped(allLocations, scopedLocationIds(ctx)).map((l) => ({ id: l.id, slug: l.slug, name: l.name, reservationsEnabled: l.reservationsEnabled }));
 
   // The rank this login holds ACROSS the business, not at its best branch.
   // Reports, menu editing, locations and staff require an org-wide grant;

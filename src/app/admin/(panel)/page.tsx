@@ -34,7 +34,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // eslint-disable-next-line react-hooks/purity -- request-time boundary in a Server Component
   const nowMs = Date.now();
   const now = new Date(nowMs);
-  const data = await getDashboardData(nowMs, branch?.id ?? null);
   const firstName = ctx?.fullName?.split(" ")[0] ?? null;
   const where = branch?.name ?? "All branches";
 
@@ -42,12 +41,18 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // With a single branch the table would be one row restating the figures
   // directly above it.
   const multiBranch = scoped.length > 1;
-  const breakdown = multiBranch
-    ? (await getBranchBreakdown(nowMs, scope)).map((r) => ({
-        ...r,
-        name: scoped.find((l) => l.id === r.locationId)?.name ?? "Unknown branch",
-      }))
-    : [];
+
+  // Neither of these needs the other, so they go together rather than one
+  // after the next — a saved round trip is worth more than it sounds when
+  // every one of them leaves the building.
+  const [data, branchRows] = await Promise.all([
+    getDashboardData(nowMs, branch?.id ?? null),
+    multiBranch ? getBranchBreakdown(nowMs, scope) : Promise.resolve([]),
+  ]);
+  const breakdown = branchRows.map((r) => ({
+    ...r,
+    name: scoped.find((l) => l.id === r.locationId)?.name ?? "Unknown branch",
+  }));
 
   return (
     <>
