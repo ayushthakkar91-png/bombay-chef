@@ -132,7 +132,7 @@ export default async function OrderHistoryPage({
             </p>
           )}
 
-          <OrdersTable orders={orders} locationId={locId} />
+          <OrdersTable orders={orders} />
         </div>
 
         <OrderSummary {...summary} />

@@ -10,6 +10,9 @@ import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitch
 import { LiveOrders } from "@/components/admin/orders/LiveOrders";
 import { NotificationFailures } from "@/components/admin/orders/NotificationFailures";
 import { OrdersNav } from "@/components/admin/orders/OrdersNav";
+import { AutoAcceptToggle } from "@/components/admin/orders/AutoAcceptToggle";
+import { getAutoAccept } from "@/lib/repositories/ordering-status";
+import { ROLE_RANK, rankAt } from "@/lib/auth/roles";
 
 export default async function LiveOrdersPage({
   searchParams,
@@ -29,7 +32,12 @@ export default async function LiveOrdersPage({
   await reconcileRecentPending({ locationId: locId, limit: 10 });
   after(async () => { await dispatchAllNotifications(); });
 
-  const [orders, failures] = await Promise.all([listLiveOrders(locId), listNotificationFailures(locId)]);
+  const [orders, failures, autoAccept] = await Promise.all([
+    listLiveOrders(locId),
+    listNotificationFailures(locId),
+    getAutoAccept(locId),
+  ]);
+  const canManage = rankAt(ctx.grants, locId) >= ROLE_RANK.location_manager;
 
   return (
     <>
@@ -39,6 +47,7 @@ export default async function LiveOrdersPage({
         actions={<LocationSwitcher locations={scoped} current={locId} />}
       />
       <OrdersNav current="live" locationId={locId} />
+      <AutoAcceptToggle locationId={locId} initialAutoAccept={autoAccept} canManage={canManage} />
       <NotificationFailures failures={failures} locationId={locId} />
       <LiveOrders orders={orders} locationId={locId} />
     </>

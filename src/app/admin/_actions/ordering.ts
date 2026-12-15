@@ -31,3 +31,44 @@ export async function setAcceptingOrders(
   revalidatePath("/admin/orders");
   return { ok: true };
 }
+
+/**
+ * Turn automatic acceptance on or off for a branch.
+ *
+ * Requires a manager rather than any staff member: it changes what happens
+ * to every future order at the branch, not just the shift in progress.
+ *
+ * The column arrives with migration 0038. If that has not been run the
+ * update fails, and the message says exactly that instead of "couldn't
+ * save", because the fix is a migration and not a retry.
+ */
+export async function setAutoAcceptOrders(
+  locationId: string,
+  autoAccept: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  const ctx = await getStaffContext();
+  if (!ctx || !roleAtLeast(ctx.grants, "location_manager", locationId)) {
+    return { ok: false, error: "Only a manager can change this." };
+  }
+
+  const supabase = getServiceClient();
+  if (!supabase) return { ok: false, error: "Unavailable." };
+
+  const { error } = await supabase
+    .from("locations")
+    .update({ auto_accept_orders: autoAccept })
+    .eq("id", locationId);
+  if (error) {
+    const missingColumn = /auto_accept_orders/.test(error.message);
+    return {
+      ok: false,
+      error: missingColumn
+        ? "Not set up yet — run migration 0038_auto_accept_orders.sql in Supabase."
+        : "Couldn't save — please try again.",
+    };
+  }
+
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin/orders/live");
+  return { ok: true };
+}

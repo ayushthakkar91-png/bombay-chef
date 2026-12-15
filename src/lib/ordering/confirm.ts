@@ -8,6 +8,7 @@ import { subscribeContact } from "@/lib/marketing/contacts";
 import { debitGiftCard } from "@/lib/giftcards/service";
 import { enqueueOrderTelegram } from "@/lib/ordering/telegram-notify";
 import { recordOrderEvent } from "@/lib/ordering/events";
+import { getAutoAccept } from "@/lib/repositories/ordering-status";
 import { flags } from "@/lib/flags";
 
 /**
@@ -29,7 +30,7 @@ export async function confirmPaidOrder(
     .update({ status: "paid", placed_at: new Date().toISOString() })
     .eq("id", orderId)
     .eq("status", "pending_payment")
-    .select("id, promo_code, gift_card_id, gift_card_pence")
+    .select("id, location_id, promo_code, gift_card_id, gift_card_pence")
     .maybeSingle();
   if (!claimed) return false;
 
@@ -100,5 +101,25 @@ export async function confirmPaidOrder(
       });
     }
   }
+
+  // Branches that accept everything they are sent do not need the button.
+  // This runs last, after the ticket and the notifications are already
+  // queued off the back of "paid", so nothing downstream changes shape —
+  // the order simply does not sit in an inbox waiting for a press.
+  if (await getAutoAccept(claimed.location_id as string)) {
+    const { error: acceptError } = await supabase
+      .from("orders")
+      .update({ status: "accepted" })
+      .eq("id", orderId)
+      // Only from paid. If staff got there first, or a refund or
+      // cancellation has already landed, leave it alone.
+      .eq("status", "paid");
+    if (acceptError) {
+      console.error("[confirm] auto-accept failed", { orderId, acceptError });
+    } else {
+      await recordOrderEvent(orderId, "ORDER_AUTO_ACCEPTED", {});
+    }
+  }
+
   return true;
 }

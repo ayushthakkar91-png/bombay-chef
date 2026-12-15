@@ -20,6 +20,8 @@ export type OrderEventType =
   | "PAYMENT_AMOUNT_MISMATCH"
   | "PAYMENT_REFUNDED"
   | "ORDER_STATUS_CHANGED"
+  /** The branch has auto-accept on, so nobody pressed Accept for this one. */
+  | "ORDER_AUTO_ACCEPTED"
   | "ORDER_CANCELLED"
   | "TELEGRAM_NOTIFICATION_CREATED"
   | "TELEGRAM_NOTIFICATION_SENT"

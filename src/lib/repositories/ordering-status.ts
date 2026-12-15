@@ -38,3 +38,23 @@ export async function getOrderingStatusById(locationId: string): Promise<Orderin
     .maybeSingle();
   return shape(data);
 }
+
+/**
+ * Whether this branch accepts paid orders without anyone pressing Accept.
+ *
+ * Read in its own query, and false whenever that query fails. The column
+ * arrives with migration 0038, and until that has been run against a
+ * database this must not take the ordering screens down with it — off is
+ * also the correct answer for a branch that has never turned it on.
+ */
+export async function getAutoAccept(locationId: string): Promise<boolean> {
+  const supabase = getServiceClient();
+  if (!supabase) return false;
+  const { data, error } = await supabase
+    .from("locations")
+    .select("auto_accept_orders")
+    .eq("id", locationId)
+    .maybeSingle();
+  if (error) return false;
+  return Boolean(data?.auto_accept_orders);
+}

@@ -7,7 +7,6 @@ import type { Order } from "@/lib/repositories/orders";
 import { ORDER_STATUS_LABEL, type OrderStatus } from "@/lib/ordering/constants";
 import { Badge, EmptyState } from "@/components/admin/primitives";
 import { Td, Th } from "@/components/admin/ui";
-import { OrderActions } from "./OrderActions";
 
 import { money } from "@/lib/format";
 
@@ -59,7 +58,7 @@ function groupByDay(orders: Order[]): Day[] {
   return [...days.values()].sort((a, b) => b.key.localeCompare(a.key));
 }
 
-export function OrdersTable({ orders, locationId }: { orders: Order[]; locationId: string }) {
+export function OrdersTable({ orders }: { orders: Order[] }) {
   const [page, setPage] = useState(1);
 
   // Newest first, whatever order the rows arrived in.
@@ -133,16 +132,17 @@ export function OrdersTable({ orders, locationId }: { orders: Order[]; locationI
                     <Td className="align-top text-body">{o.contactName ?? "—"}</Td>
                     <Td className="whitespace-nowrap align-top text-right tabular-nums">{money(o.totalPence)}</Td>
                     <Td className="align-top"><Badge tone={TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge></Td>
+                    {/* View only. Accept and Cancel belong to the live queue,
+                        and stacking them here made every row three lines
+                        tall and pushed the table off the page. The detail
+                        view carries the same actions where there is room. */}
                     <Td className="align-top text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Link
-                          href={`/admin/orders/${o.id}`}
-                          className="rounded-md border border-sand px-2.5 py-1 text-xs text-body transition-colors hover:bg-sand/50 hover:text-text"
-                        >
-                          View
-                        </Link>
-                        <OrderActions order={{ id: o.id, locationId, status: o.status, fulfilment: o.fulfilment, totalPence: o.totalPence }} />
-                      </div>
+                      <Link
+                        href={`/admin/orders/${o.id}`}
+                        className="inline-block whitespace-nowrap rounded-md border border-sand px-2.5 py-1 text-xs text-body transition-colors hover:bg-sand/50 hover:text-text"
+                      >
+                        View
+                      </Link>
                     </Td>
                   </tr>
                 ))}
