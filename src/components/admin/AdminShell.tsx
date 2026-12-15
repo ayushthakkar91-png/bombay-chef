@@ -7,9 +7,7 @@ import {
   LayoutDashboard,
   Activity,
   UtensilsCrossed,
-  FolderTree,
   MapPin,
-  ToggleRight,
   CalendarDays,
   ShoppingBag,
   ChefHat,
@@ -117,10 +115,9 @@ const NAV: NavGroup[] = [
   {
     heading: "Menu",
     items: [
-      { href: "/admin/menu", label: "Overview", icon: UtensilsCrossed, minRank: 1 },
-      { href: "/admin/menu/categories", label: "Categories", icon: FolderTree, minRank: 3, orgWide: true },
-      { href: "/admin/menu/items", label: "Dishes", icon: UtensilsCrossed, minRank: 3, orgWide: true },
-      { href: "/admin/menu/availability", label: "Availability", icon: ToggleRight, minRank: 1 },
+      // One entry. The Menu page lists every section with its dishes, and
+      // branch availability is a link from it.
+      { href: "/admin/menu", label: "Menu", icon: UtensilsCrossed, minRank: 1, match: "prefix" },
     ],
   },
   {
@@ -173,7 +170,7 @@ const NAV: NavGroup[] = [
 
 function isActive(pathname: string, item: NavItem): boolean {
   // Exact by default — these nav groups are flat, so a child route shouldn't
-  // also light up its sibling parent (e.g. /admin/menu vs /admin/menu/items).
+  // also light up its sibling parent (e.g. /admin/reports vs /admin/reports/sales).
   if (item.match !== "prefix") return pathname === item.href;
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }

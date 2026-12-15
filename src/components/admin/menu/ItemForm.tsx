@@ -1,170 +1,31 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
-import { Plus, Pencil, Search, Flame, Star } from "lucide-react";
+import { useActionState } from "react";
 
 import type { AdminItem, AdminCategory, Allergen } from "@/lib/repositories/admin-menu";
 import { IDLE, formatPence } from "@/lib/admin/validation";
-import {
-  createItem,
-  updateItem,
-  deleteItem,
-  toggleItemAvailable,
-} from "@/app/admin/_actions/items";
-import { Modal } from "./Modal";
-import { useActionResult } from "./useActionResult";
-import {
-  Badge,
-  Banner,
-  Button,
-  EmptyState,
-  Field,
-  Select,
-  SubmitButton,
-  Textarea,
-  TextInput,
-  cx,
-} from "./primitives";
-import { Td, Th } from "./ui";
-import { ImageUrlField } from "./ImageUrlField";
+import { createItem, updateItem, deleteItem, toggleItemAvailable } from "@/app/admin/_actions/items";
+import { useActionResult } from "../useActionResult";
+import { Banner, Button, Field, Select, SubmitButton, Textarea, TextInput, cx } from "../primitives";
+import { ImageUrlField } from "../ImageUrlField";
 
-const DIETARY = [
+/**
+ * The dish form, its delete button and the availability switch.
+ *
+ * These live apart from any one screen because two screens now use them:
+ * the flat Dishes table and the menu board. Keeping one copy means a change
+ * to what a dish holds is made once.
+ */
+
+export const DIETARY = [
   { id: "vegetarian", label: "Vegetarian" },
   { id: "vegan", label: "Vegan" },
   { id: "gluten-free", label: "Gluten-free" },
   { id: "dairy-free", label: "Dairy-free" },
 ];
-const SPICE = ["None", "Mild", "Medium", "Hot"];
+export const SPICE = ["None", "Mild", "Medium", "Hot"];
 
-export function ItemsManager({
-  items,
-  categories,
-  allergens,
-  canManage,
-}: {
-  items: AdminItem[];
-  categories: AdminCategory[];
-  allergens: Allergen[];
-  canManage: boolean;
-}) {
-  const [addOpen, setAddOpen] = useState(false);
-  const [editing, setEditing] = useState<AdminItem | null>(null);
-  const [cat, setCat] = useState("");
-  const [query, setQuery] = useState("");
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return items.filter(
-      (i) =>
-        (cat === "" || i.categoryId === cat) &&
-        (q === "" || i.name.toLowerCase().includes(q)),
-    );
-  }, [items, cat, query]);
-
-  return (
-    <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-body/60" />
-          <TextInput
-            placeholder="Search dishes…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="w-56 pl-8"
-            aria-label="Search dishes"
-          />
-        </div>
-        <Select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Filter by category" className="w-44">
-          <option value="">All categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.title}</option>
-          ))}
-        </Select>
-        <span className="text-sm text-body">{filtered.length} of {items.length}</span>
-        {canManage && (
-          <Button className="ml-auto" onClick={() => setAddOpen(true)} disabled={categories.length === 0}>
-            <Plus className="h-4 w-4" /> New dish
-          </Button>
-        )}
-      </div>
-
-      {categories.length === 0 ? (
-        <EmptyState
-          title="Add a category first"
-          description="Dishes belong to a category. Create at least one category before adding dishes."
-        />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          title={items.length === 0 ? "No dishes yet" : "No matches"}
-          description={items.length === 0 ? "Add your first dish to start building the menu." : "Try a different search or category filter."}
-          action={canManage && items.length === 0 ? <Button onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add a dish</Button> : undefined}
-        />
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-sand bg-surface">
-          <table className="w-full border-collapse">
-            <thead className="border-b border-sand bg-bg/40">
-              <tr>
-                <Th>Dish</Th>
-                <Th>Category</Th>
-                <Th className="text-right">Price</Th>
-                <Th>Allergens</Th>
-                <Th className="text-center">Available</Th>
-                {canManage && <Th className="w-px" />}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-sand">
-              {filtered.map((item) => (
-                <tr key={item.id} className="hover:bg-bg/30">
-                  <Td>
-                    <div className="flex items-center gap-2 font-medium">
-                      {item.name}
-                      {item.isSignature && <Star className="h-3.5 w-3.5 fill-brass text-brass" aria-label="Signature" />}
-                      {item.spiceLevel ? (
-                        <span className="flex items-center text-primary" aria-label={`Spice: ${SPICE[item.spiceLevel]}`}>
-                          {Array.from({ length: item.spiceLevel }).map((_, i) => (
-                            <Flame key={i} className="h-3.5 w-3.5" />
-                          ))}
-                        </span>
-                      ) : null}
-                    </div>
-                  </Td>
-                  <Td className="text-body">{item.categoryTitle}</Td>
-                  <Td className="text-right tabular-nums">{item.pricePence != null ? formatPence(item.pricePence) : item.price || "—"}</Td>
-                  <Td>{item.allergens.length ? <Badge tone="accent">{item.allergens.length}</Badge> : <span className="text-body/60">—</span>}</Td>
-                  <Td className="text-center">
-                    {canManage ? (
-                      <RowAvailability item={item} />
-                    ) : (
-                      <Badge tone={item.isAvailable ? "on" : "off"}>{item.isAvailable ? "Yes" : "No"}</Badge>
-                    )}
-                  </Td>
-                  {canManage && (
-                    <Td className="text-right">
-                      <Button variant="ghost" onClick={() => setEditing(item)} aria-label={`Edit ${item.name}`}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    </Td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="New dish">
-        <ItemForm mode="create" categories={categories} allergens={allergens} onDone={() => setAddOpen(false)} />
-      </Modal>
-      <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing ? `Edit “${editing.name}”` : "Edit dish"}>
-        {editing && (
-          <ItemForm key={editing.id} mode="edit" item={editing} categories={categories} allergens={allergens} onDone={() => setEditing(null)} />
-        )}
-      </Modal>
-    </>
-  );
-}
-
-function RowAvailability({ item }: { item: AdminItem }) {
+export function RowAvailability({ item }: { item: AdminItem }) {
   const [state, action] = useActionState(toggleItemAvailable, IDLE);
   useActionResult(state);
   return (
@@ -192,17 +53,20 @@ function RowAvailability({ item }: { item: AdminItem }) {
   );
 }
 
-function ItemForm({
+export function ItemForm({
   mode,
   item,
   categories,
   allergens,
+  defaultCategoryId,
   onDone,
 }: {
   mode: "create" | "edit";
   item?: AdminItem;
   categories: AdminCategory[];
   allergens: Allergen[];
+  /** Preselected when adding from inside a section on the menu board. */
+  defaultCategoryId?: string;
   onDone: () => void;
 }) {
   const action = mode === "create" ? createItem : updateItem;
@@ -221,7 +85,7 @@ function ItemForm({
           <TextInput id="name" name="name" defaultValue={v?.name ?? item?.name} placeholder="Chicken Tikka Masala" />
         </Field>
         <Field label="Category" htmlFor="categoryId" required error={state.errors?.categoryId}>
-          <Select id="categoryId" name="categoryId" defaultValue={v?.categoryId ?? item?.categoryId ?? ""}>
+          <Select id="categoryId" name="categoryId" defaultValue={v?.categoryId ?? item?.categoryId ?? defaultCategoryId ?? ""}>
             <option value="" disabled>Choose…</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{c.title}</option>
@@ -295,7 +159,7 @@ function ItemForm({
   );
 }
 
-function CheckChip({
+export function CheckChip({
   name,
   value,
   label,
@@ -314,7 +178,7 @@ function CheckChip({
   );
 }
 
-function DeleteItemButton({ item, onDone }: { item: AdminItem; onDone: () => void }) {
+export function DeleteItemButton({ item, onDone }: { item: AdminItem; onDone: () => void }) {
   const [state, formAction] = useActionState(deleteItem, IDLE);
   useActionResult(state, onDone);
   return (

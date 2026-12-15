@@ -1,67 +1,59 @@
 import Link from "next/link";
-import { FolderTree, ListOrdered, ToggleRight, ArrowRight } from "lucide-react";
+import { ArrowRight, ToggleRight } from "lucide-react";
 
 import { getStaffContext, can } from "@/lib/auth/dal";
-import { listCategories, listItems } from "@/lib/repositories/admin-menu";
+import { listCategories, listItems, listAllergens } from "@/lib/repositories/admin-menu";
 import { PageHeader } from "@/components/admin/ui";
+import { MenuBoard } from "@/components/admin/menu/MenuBoard";
 
-export default async function MenuOverviewPage() {
-  const [ctx, categories, items] = await Promise.all([
+export default async function MenuPage() {
+  const [ctx, categories, items, allergens] = await Promise.all([
     getStaffContext(),
     listCategories(),
     listItems(),
+    listAllergens(),
   ]);
 
   const isManager = ctx ? can(ctx, "restaurant_manager") : false;
 
-  const cards = [
-    {
-      href: "/admin/menu/items",
-      icon: ListOrdered,
-      title: "Dishes",
-      detail: `${items.length} dishes across ${categories.length} categories`,
-      show: isManager,
-    },
-    {
-      href: "/admin/menu/categories",
-      icon: FolderTree,
-      title: "Categories",
-      detail: `${categories.length} menu sections`,
-      show: isManager,
-    },
-    {
-      href: "/admin/menu/availability",
-      icon: ToggleRight,
-      title: "Branch availability",
-      detail: "Turn dishes on or off per location",
-      show: true,
-    },
-  ].filter((c) => c.show);
+  // Without the rank to change the menu, this page is a set of links to the
+  // one screen that is still useful: turning dishes on and off per branch.
+  if (!isManager) {
+    return (
+      <>
+        <PageHeader title="Menu" description={`${items.length} dishes across ${categories.length} sections.`} />
+        <Link
+          href="/admin/menu/availability"
+          className="group flex items-center justify-between gap-4 rounded-lg border border-sand bg-surface p-5 transition-colors hover:border-brass/50 hover:bg-bg/30 sm:max-w-md"
+        >
+          <span className="flex items-center gap-3">
+            <ToggleRight className="h-6 w-6 shrink-0 text-brass" strokeWidth={1.5} />
+            <span>
+              <span className="block font-medium text-text">Branch availability</span>
+              <span className="block text-sm text-body">Turn dishes on or off for your branch</span>
+            </span>
+          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-body transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+        </Link>
+      </>
+    );
+  }
 
   return (
     <>
-      <PageHeader title="Menu" description="The single source of truth for what every branch serves." />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((c) => {
-          const Icon = c.icon;
-          return (
-            <Link
-              key={c.href}
-              href={c.href}
-              className="group flex flex-col gap-3 rounded-lg border border-sand bg-surface p-5 transition-colors hover:border-brass/50 hover:bg-bg/30"
-            >
-              <Icon className="h-6 w-6 text-brass" strokeWidth={1.5} />
-              <div>
-                <p className="flex items-center gap-1.5 font-medium text-text">
-                  {c.title}
-                  <ArrowRight className="h-4 w-4 text-body transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                </p>
-                <p className="mt-0.5 text-sm text-body">{c.detail}</p>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
+      <PageHeader
+        title="Menu"
+        description="Every section and the dishes in it. Edit a dish, or the section it sits in, from the row."
+        actions={
+          <Link
+            href="/admin/menu/availability"
+            className="inline-flex items-center gap-1.5 rounded-md border border-sand bg-surface px-3 py-2 text-sm text-text transition-colors hover:bg-bg/40"
+          >
+            <ToggleRight className="h-4 w-4" aria-hidden /> Branch availability
+          </Link>
+        }
+      />
+      <MenuBoard items={items} categories={categories} allergens={allergens} />
     </>
   );
 }

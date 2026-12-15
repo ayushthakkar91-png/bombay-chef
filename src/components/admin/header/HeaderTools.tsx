@@ -120,7 +120,7 @@ export function GlobalSearch() {
 const QUICK: { href: string; label: string; icon: typeof Plus; orgRank?: number; needsReservations?: boolean }[] = [
   { href: "/admin/reservations", label: "New reservation", icon: CalendarDays, needsReservations: true },
   { href: "/admin/orders/new", label: "New order", icon: ShoppingBag },
-  { href: "/admin/menu/items", label: "Add dish", icon: UtensilsCrossed, orgRank: 3 },
+  { href: "/admin/menu", label: "Add dish", icon: UtensilsCrossed, orgRank: 3 },
   { href: "/admin/giftcards", label: "Create gift card", icon: Gift, orgRank: 3 },
   { href: "/admin/messaging/campaigns", label: "Send campaign", icon: Send, orgRank: 3 },
 ];
