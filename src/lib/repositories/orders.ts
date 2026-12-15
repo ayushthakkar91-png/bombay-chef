@@ -43,6 +43,9 @@ export type Order = {
 
 export type OrderDetail = Order & {
   items: OrderLine[];
+  /** Money off paid for with points, and how many points that took. */
+  loyaltyRedeemPence: number;
+  loyaltyPointsRedeemed: number;
   payment: {
     status: string;
     /** 'card', 'cash', 'gift_card'… — whether the money has actually arrived. */
@@ -280,11 +283,41 @@ export async function getOrderAdmin(id: string): Promise<OrderDetail | null> {
   if (!supabase) return null;
   const { data } = await supabase
     .from("orders")
-    .select(`${SELECT}, order_items(name, unit_price_pence, qty, modifiers, line_total_pence, notes), payments(status, method, card_brand, card_last4, provider_payment_intent)`)
+    // The money columns the list view has no use for are read here, because
+    // a receipt that does not add up is worse than no receipt.
+    .select(
+      `${SELECT}, loyalty_redeem_pence, loyalty_points_redeemed,` +
+        ` order_items(name, unit_price_pence, qty, modifiers, line_total_pence, notes),` +
+        ` payments(status, method, card_brand, card_last4, provider_payment_intent)`,
+    )
     .eq("id", id)
     .maybeSingle();
   if (!data) return null;
-  return toDetail(data as Record<string, unknown>);
+  return toDetail(data as unknown as Record<string, unknown>);
+}
+
+export type OrderEvent = { type: string; at: string; data: Record<string, unknown> };
+
+/**
+ * What happened to this order and when.
+ *
+ * Staff ask "when did it go out" far more often than they ask anything else
+ * about a past order, and the answer was only in the logs.
+ */
+export async function listOrderEvents(orderId: string): Promise<OrderEvent[]> {
+  const supabase = await getUserClient();
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from("order_events")
+    .select("type, data, created_at")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: true })
+    .limit(200);
+  return (data ?? []).map((e) => ({
+    type: e.type as string,
+    at: e.created_at as string,
+    data: (e.data as Record<string, unknown>) ?? {},
+  }));
 }
 
 /* ---- Notification failures (dead-letter) for the dashboard alarm ------- */
@@ -434,6 +467,10 @@ function toDetail(data: Record<string, unknown>): OrderDetail {
   return {
     ...map(data),
     items: mapItems(data.order_items as Record<string, unknown>[] | null),
+    // Only the detail query asks for these, so they are absent (not wrong)
+    // on an order that came from a list query.
+    loyaltyRedeemPence: (data.loyalty_redeem_pence as number) ?? 0,
+    loyaltyPointsRedeemed: (data.loyalty_points_redeemed as number) ?? 0,
     payment: p
       ? {
           status: p.status as string,

@@ -10,6 +10,7 @@ import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitch
 import { OrdersTable } from "@/components/admin/orders/OrdersTable";
 import { OrderFilters, type FilterState } from "@/components/admin/orders/OrderFilters";
 import { OrderSummary } from "@/components/admin/orders/OrderSummary";
+import { OrdersNav } from "@/components/admin/orders/OrdersNav";
 
 const VIEWS: { value: string; label: string; statuses?: OrderStatus[] }[] = [
   { value: "past", label: "Past", statuses: ["completed", "cancelled", "refunded"] },
@@ -108,11 +109,12 @@ export default async function OrderHistoryPage({
   return (
     <>
       <PageHeader
-        title="Order history"
-        description="Past orders across this location."
+        title="All orders"
+        description="Every order at this branch, newest first."
         actions={<LocationSwitcher locations={scoped} current={locId} />}
       />
 
+      <OrdersNav current="history" locationId={locId} />
       <OrderFilters state={state} statusOptions={VIEWS} active={activeCount} />
 
       {/* The table is the task; the totals sit beside it rather than above,

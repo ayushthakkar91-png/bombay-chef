@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
 import { LiveOrders } from "@/components/admin/orders/LiveOrders";
 import { NotificationFailures } from "@/components/admin/orders/NotificationFailures";
+import { OrdersNav } from "@/components/admin/orders/OrdersNav";
 
 export default async function LiveOrdersPage({
   searchParams,
@@ -37,6 +38,7 @@ export default async function LiveOrdersPage({
         description="Paid orders currently in the kitchen. Updates automatically."
         actions={<LocationSwitcher locations={scoped} current={locId} />}
       />
+      <OrdersNav current="live" locationId={locId} />
       <NotificationFailures failures={failures} locationId={locId} />
       <LiveOrders orders={orders} locationId={locId} />
     </>
