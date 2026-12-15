@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { getUserClient } from "@/lib/supabase/clients";
 
 /** Read-side repository for locations + per-location menu availability. */
@@ -43,7 +45,15 @@ export type AvailabilityMatrix = {
   cells: Record<string, AvailabilityCell>;
 };
 
-export async function listLocations(includeInactive = true): Promise<AdminLocation[]> {
+/**
+ * Memoised for the length of one request.
+ *
+ * The admin layout calls this to build the branch switcher and then almost
+ * every page calls it again to scope itself, which was two round trips per
+ * screen for an answer that cannot change mid-render. React's cache() keys
+ * on the argument, so the two callers share one query.
+ */
+export const listLocations = cache(async (includeInactive = true): Promise<AdminLocation[]> => {
   const supabase = await getUserClient();
   if (!supabase) return [];
   let query = supabase
@@ -87,7 +97,7 @@ export async function listLocations(includeInactive = true): Promise<AdminLocati
     prepTimeMin: (l.prep_time_min as number) ?? 30,
     deliveryTimeMin: (l.delivery_time_min as number) ?? 45,
   }));
-}
+});
 
 export async function getLocation(id: string): Promise<AdminLocation | null> {
   const list = await listLocations(true);

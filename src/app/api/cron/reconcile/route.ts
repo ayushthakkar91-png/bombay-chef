@@ -8,8 +8,15 @@ export const dynamic = "force-dynamic";
  * GET /api/cron/reconcile — payment safety sweep. Finds orders from the last 24h
  * still awaiting payment, asks Stripe directly whether they were paid, confirms
  * any that were (sending the kitchen notification), then flushes queued
- * notifications. The backstop for a webhook that never arrived. Runs daily on
- * Vercel Hobby (the tracking page and admin Orders pages recover orders sooner).
+ * notifications. The backstop for a webhook that never arrived.
+ *
+ * Runs every five minutes. It used to run once a day, because Vercel's Hobby
+ * plan allows nothing more frequent, and the gap was covered by reconciling
+ * on the tracking page and on the admin Orders pages. That made every visit
+ * to Live orders wait on a Stripe round trip per stuck order before anything
+ * rendered. On Pro this cron is the recovery path, and the pages no longer
+ * block on it.
+ *
  * Protected by CRON_SECRET (Vercel sends it as a Bearer token); 503 if unset.
  */
 export async function GET(request: Request) {

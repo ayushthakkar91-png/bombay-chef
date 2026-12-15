@@ -27,10 +27,18 @@ export default async function LiveOrdersPage({
   }
   const locId = scoped.find((l) => (l.slug === sp.loc || l.id === sp.loc))?.id ?? scoped[0].id;
 
-  // Recovery before listing: confirm any order Stripe says was paid but whose
-  // webhook never landed, so the kitchen sees it; resend queued alerts afterwards.
-  await reconcileRecentPending({ locationId: locId, limit: 10 });
-  after(async () => { await dispatchAllNotifications(); });
+  // Recovery runs after the response, not before it.
+  //
+  // This used to be awaited here, so opening Live orders meant waiting on one
+  // Stripe round trip per order stuck at pending payment — three of them most
+  // days, in sequence, before a single row rendered. The five-minute reconcile
+  // cron is now the recovery path; this stays as a belt-and-braces catch for
+  // an order that got stuck in the last few minutes, and costs the page
+  // nothing because nobody is waiting on it.
+  after(async () => {
+    await reconcileRecentPending({ locationId: locId, limit: 10 });
+    await dispatchAllNotifications();
+  });
 
   const [orders, failures, autoAccept] = await Promise.all([
     listLiveOrders(locId),
