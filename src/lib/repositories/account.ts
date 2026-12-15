@@ -33,6 +33,8 @@ export type AccountOrderDetail = AccountOrder & {
   subtotalPence: number;
   discountPence: number;
   deliveryFeePence: number;
+  /** Optional tip for the delivery driver, already inside totalPence. */
+  tipPence: number;
   deliveryAddress: Record<string, unknown> | null;
   items: AccountOrderItem[];
 };
@@ -135,7 +137,7 @@ export async function getMyOrder(userId: string, id: string): Promise<AccountOrd
   const { data } = await supabase
     .from("orders")
     .select(
-      "id, code, status, fulfilment, total_pence, subtotal_pence, discount_pence, delivery_fee_pence, delivery_address, placed_at, created_at, locations(name, slug), order_items(item_id, name, unit_price_pence, qty, modifiers, line_total_pence, notes)",
+      "id, code, status, fulfilment, total_pence, subtotal_pence, discount_pence, delivery_fee_pence, tip_pence, delivery_address, placed_at, created_at, locations(name, slug), order_items(item_id, name, unit_price_pence, qty, modifiers, line_total_pence, notes)",
     )
     .eq("customer_id", userId)
     .eq("id", id)
@@ -166,6 +168,7 @@ export async function getMyOrder(userId: string, id: string): Promise<AccountOrd
     subtotalPence: data.subtotal_pence as number,
     discountPence: (data.discount_pence as number) ?? 0,
     deliveryFeePence: (data.delivery_fee_pence as number) ?? 0,
+    tipPence: (data.tip_pence as number) ?? 0,
     deliveryAddress: (data.delivery_address as Record<string, unknown> | null) ?? null,
     placedAt: (data.placed_at as string | null) ?? null,
     createdAt: data.created_at as string,

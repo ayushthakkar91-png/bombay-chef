@@ -24,6 +24,8 @@ export type Order = {
   subtotalPence: number;
   discountPence: number;
   deliveryFeePence: number;
+  /** Optional tip for the delivery driver, already inside totalPence. */
+  tipPence: number;
   giftCardPence: number;
   totalPence: number;
   promoCode: string | null;
@@ -60,7 +62,7 @@ export type OrderDetail = Order & {
 };
 
 const SELECT =
-  "id, code, payment_method, location_id, fulfilment, status, subtotal_pence, discount_pence, delivery_fee_pence, gift_card_pence, total_pence, promo_code, delivery_address, prep_time_min, scheduled_for, contact_name, contact_email, contact_phone, notes, track_token, placed_at, created_at";
+  "id, code, payment_method, location_id, fulfilment, status, subtotal_pence, discount_pence, delivery_fee_pence, tip_pence, gift_card_pence, total_pence, promo_code, delivery_address, prep_time_min, scheduled_for, contact_name, contact_email, contact_phone, notes, track_token, placed_at, created_at";
 
 function map(r: Record<string, unknown>): Order {
   return {
@@ -73,6 +75,7 @@ function map(r: Record<string, unknown>): Order {
     subtotalPence: (r.subtotal_pence as number) ?? 0,
     discountPence: (r.discount_pence as number) ?? 0,
     deliveryFeePence: (r.delivery_fee_pence as number) ?? 0,
+    tipPence: (r.tip_pence as number) ?? 0,
     giftCardPence: (r.gift_card_pence as number) ?? 0,
     totalPence: (r.total_pence as number) ?? 0,
     promoCode: (r.promo_code as string | null) ?? null,

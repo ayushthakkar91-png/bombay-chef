@@ -61,6 +61,7 @@ export default async function AccountOrderDetailPage({ params }: { params: Promi
           <div className="flex justify-between text-[#5A524B]"><dt>Subtotal</dt><dd className="tabular-nums">{money(order.subtotalPence)}</dd></div>
           {order.discountPence > 0 && <div className="flex justify-between text-[#3a6b2e]"><dt>Discount</dt><dd className="tabular-nums">−{money(order.discountPence)}</dd></div>}
           {order.fulfilment === "delivery" && <div className="flex justify-between text-[#5A524B]"><dt>Delivery</dt><dd className="tabular-nums">{money(order.deliveryFeePence)}</dd></div>}
+          {order.tipPence > 0 && <div className="flex justify-between text-[#5A524B]"><dt>Driver tip</dt><dd className="tabular-nums">{money(order.tipPence)}</dd></div>}
           <div className="flex justify-between text-[#2B221D] text-[17px] font-medium pt-1.5 border-t border-[#2A211C]/10 mt-1"><dt>Total</dt><dd className="tabular-nums">{money(order.totalPence)}</dd></div>
         </dl>
 

@@ -17,6 +17,7 @@ import { CartContents } from "./CartContents";
 import { CheckoutSteps } from "./CheckoutSteps";
 import { createCheckout, checkGiftCard, checkDeliveryAction, type CheckoutInput, type OrderingWindow } from "@/app/order/actions";
 import { WhenToOrder } from "./WhenToOrder";
+import { DriverTip } from "./DriverTip";
 import { BasketNotice } from "./BasketNotice";
 
 import { money } from "@/lib/format";
@@ -97,6 +98,12 @@ export function CheckoutForm({
   // Payable total reported by the order summary (null until delivery is priced).
   const [payTotal, setPayTotal] = useState<number | null>(null);
   const [payMethod, setPayMethod] = useState<"card" | "cash">("card");
+  // Optional driver tip, in pence. Starts at nothing: the total quoted is the
+  // total asked for until the customer decides otherwise. Only delivery has a
+  // driver, so switching to collection drops it rather than carrying it
+  // quietly into the total.
+  const [tipPence, setTipPence] = useState(0);
+  const effectiveTipPence = fulfilment === "delivery" ? tipPence : 0;
   // "" means as soon as possible; otherwise an ISO instant the kitchen offered.
   const [scheduledFor, setScheduledFor] = useState("");
   const [orderWindow, setOrderWindow] = useState<OrderingWindow | null>(null);
@@ -232,6 +239,7 @@ export function CheckoutForm({
       giftCardCode: giftBalance != null ? giftCode : null,
       idempotencyKey: idempotencyKey(),
       paymentMethod: payMethod,
+      tipPence: effectiveTipPence,
       honeypot: (document.getElementById(HONEYPOT_FIELD) as HTMLInputElement | null)?.value ?? "",
       scheduledFor: scheduledFor || null,
       elapsedMs: Date.now() - renderedAt,
@@ -264,7 +272,7 @@ export function CheckoutForm({
   };
 
   // What the card will actually be charged (display only — the server re-prices).
-  const chargePence = payTotal == null ? null : Math.max(0, payTotal - (giftBalance ?? 0));
+  const chargePence = payTotal == null ? null : Math.max(0, payTotal + effectiveTipPence - (giftBalance ?? 0));
   const field = "w-full bg-white border border-[#2A211C]/20 px-4 py-3 text-[16px] text-[#2B221D] font-sans focus:outline-none focus:border-[#B08A3E]";
   const addLink = "self-start font-sans text-[14px] text-[#5D0925] underline-offset-2 hover:underline";
 
@@ -452,6 +460,10 @@ export function CheckoutForm({
                     </button>
                   ))}
                 </div>
+
+                {/* Offered after the payment choice, where the driver is a real
+                    person about to arrive, and never on collection. */}
+                {fulfilment === "delivery" && <DriverTip valuePence={tipPence} onChange={setTipPence} />}
 
                 {/* Hidden from people, filled in by bots. Cash orders take no payment up
                     front, so this is the cheapest guard against fake ones. */}

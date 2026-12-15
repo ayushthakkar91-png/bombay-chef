@@ -2,6 +2,7 @@
 
 import { getServiceClient } from "@/lib/supabase/clients";
 import { resumeDecision, IDEMPOTENCY_WINDOW_MS } from "@/lib/ordering/idempotency";
+import { validateTip, MAX_TIP_PENCE } from "@/lib/ordering/tip";
 import { dispatchDue } from "@/lib/notifications/outbox";
 import { dispatchTelegramDue } from "@/lib/notifications/telegram-dispatch";
 import { after } from "next/server";
@@ -150,6 +151,12 @@ export type CheckoutInput = {
   idempotencyKey?: string | null;
   /** "card" (Stripe) or "cash" (paid on collection / to the driver). */
   paymentMethod?: "card" | "cash";
+  /**
+   * An optional tip for the delivery driver, in pence. Absent or 0 means no
+   * tip. Checked server-side like every other figure: the browser proposes
+   * it, this decides whether it is chargeable.
+   */
+  tipPence?: number | null;
   /**
    * A time the customer chose, as an ISO instant, or absent for "as soon as
    * you can". Validated against the branch's hours server-side — the slot list
@@ -308,20 +315,28 @@ async function createCheckoutInner(input: CheckoutInput): Promise<CheckoutResult
   const price = await priceCart(locationId, input.fulfilment, input.lines, input.promoCode, customerId, deliveryFeeOverride);
   if (!price.ok) return { ok: false, error: price.error };
 
+  // The driver tip. Only delivery has a driver, and the amount is checked
+  // here rather than trusted: this figure goes on a card.
+  const tipPence = validateTip(input.tipPence, input.fulfilment, price.subtotalPence);
+  if (tipPence === null) return { ok: false, error: `A tip has to be between £0 and ${(MAX_TIP_PENCE / 100).toFixed(0)}.` };
+  // What the customer owes in total. The tip rides on top of the priced
+  // basket; it is never discounted by a promo and never free-delivery'd away.
+  const payablePence = price.totalPence + tipPence;
+
   // Gift card redemption (partial balance). Applied after promo + delivery.
   let giftCardId: string | null = null;
   let giftRedeem = 0;
   if (input.giftCardCode?.trim()) {
-    const plan = await planRedemption(input.giftCardCode, price.totalPence);
+    const plan = await planRedemption(input.giftCardCode, payablePence);
     if ("error" in plan) return { ok: false, error: plan.error };
     giftCardId = plan.giftCardId;
     giftRedeem = plan.redeemPence;
   }
-  let chargePence = price.totalPence - giftRedeem;
+  let chargePence = payablePence - giftRedeem;
   // Stripe's GBP minimum is 30p; if a tiny remainder is left, keep a little on the card.
   if (chargePence > 0 && chargePence < 30) {
     giftRedeem = Math.max(0, giftRedeem - (30 - chargePence));
-    chargePence = price.totalPence - giftRedeem;
+    chargePence = payablePence - giftRedeem;
   }
 
   // Create the pending order. How the customer chose to pay goes in the same
@@ -338,7 +353,10 @@ async function createCheckoutInner(input: CheckoutInput): Promise<CheckoutResult
       subtotal_pence: price.subtotalPence,
       discount_pence: price.discountPence,
       delivery_fee_pence: price.deliveryFeePence,
-      total_pence: price.totalPence,
+      tip_pence: tipPence,
+      // The total includes the tip, because it is what the customer pays and
+      // what a refund has to reckon with.
+      total_pence: payablePence,
       promo_code: price.promoApplied,
       gift_card_id: giftCardId,
       gift_card_pence: giftRedeem,
@@ -384,7 +402,7 @@ async function createCheckoutInner(input: CheckoutInput): Promise<CheckoutResult
 
   const orderId = order.id as string;
 
-  await recordOrderEvent(orderId, "ORDER_CREATED", { code: order.code, totalPence: price.totalPence, fulfilment: input.fulfilment });
+  await recordOrderEvent(orderId, "ORDER_CREATED", { code: order.code, totalPence: payablePence, tipPence, fulfilment: input.fulfilment });
 
   await supabase.from("order_items").insert(
     price.lines.map((l) => ({

@@ -433,6 +433,7 @@ function Ticket({ ticket, wide }: { ticket: PrintTicket; wide: boolean }) {
 
       <Row label="Subtotal" value={money(ticket.subtotalPence)} size={base} />
       {ticket.deliveryFeePence > 0 && <Row label="Delivery" value={money(ticket.deliveryFeePence)} size={base} />}
+      {ticket.tipPence > 0 && <Row label="Driver tip" value={money(ticket.tipPence)} size={base} />}
       {ticket.discountPence > 0 && (
         <Row label={`Discount ${ticket.promoCode ?? ""}`.trim()} value={`-${money(ticket.discountPence)}`} size={base} />
       )}

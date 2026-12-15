@@ -30,6 +30,8 @@ export type PrintTicket = {
   scheduledFor: string | null;
   subtotalPence: number;
   deliveryFeePence: number;
+  /** Driver tip, already inside totalPence. Cash drivers collect it too. */
+  tipPence: number;
   discountPence: number;
   promoCode: string | null;
   totalPence: number;
@@ -49,7 +51,7 @@ export async function listPrintQueue(locationId: string): Promise<PrintTicket[]>
     .from("orders")
     .select(
       "id, code, fulfilment, placed_at, created_at, scheduled_for, contact_name, contact_phone, delivery_address, notes, " +
-        "subtotal_pence, delivery_fee_pence, discount_pence, promo_code, total_pence, " +
+        "subtotal_pence, delivery_fee_pence, tip_pence, discount_pence, promo_code, total_pence, " +
         "order_items(name, qty, notes, modifiers), payments(method, status)",
     )
     .eq("location_id", locationId)
@@ -82,6 +84,7 @@ export async function listPrintQueue(locationId: string): Promise<PrintTicket[]>
       scheduledFor: (r.scheduled_for as string | null) ?? null,
       subtotalPence: (r.subtotal_pence as number) ?? 0,
       deliveryFeePence: (r.delivery_fee_pence as number) ?? 0,
+      tipPence: (r.tip_pence as number) ?? 0,
       discountPence: (r.discount_pence as number) ?? 0,
       promoCode: (r.promo_code as string | null) ?? null,
       totalPence: (r.total_pence as number) ?? 0,
