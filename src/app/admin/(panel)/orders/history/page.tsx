@@ -14,8 +14,28 @@ import { OrdersNav } from "@/components/admin/orders/OrdersNav";
 // on screen was the newest COMPLETED order, which at a branch that does not
 // press Complete is weeks old, and the screen looked broken rather than
 // filtered.
+/**
+ * A basket that never reached payment is not an order.
+ *
+ * The default view deliberately leaves out pending_payment. Those rows are
+ * abandoned checkouts — somebody opened the basket, got as far as the
+ * payment page and closed the tab — and listing them beside real orders
+ * made the day read "3 orders" when one was real. They keep their own tab
+ * for when that is the question being asked.
+ */
+const REAL: OrderStatus[] = [
+  "paid",
+  "accepted",
+  "preparing",
+  "ready_for_collection",
+  "out_for_delivery",
+  "completed",
+  "cancelled",
+  "refunded",
+];
+
 const VIEWS: { value: string; label: string; statuses?: OrderStatus[] }[] = [
-  { value: "all", label: "All", statuses: undefined },
+  { value: "all", label: "All", statuses: REAL },
   { value: "completed", label: "Completed", statuses: ["completed"] },
   { value: "past", label: "Past", statuses: ["completed", "cancelled", "refunded"] },
   { value: "refunded", label: "Refunded", statuses: ["refunded"] },

@@ -32,7 +32,14 @@ const time = (iso: string) =>
 /** Orders shown per page. Paging happens here, not on the server. */
 const PAGE_SIZE = 25;
 
-type Day = { key: string; label: string; orders: Order[]; totalPence: number };
+type Day = {
+  key: string;
+  label: string;
+  orders: Order[];
+  totalPence: number;
+  /** Orders whose money is not in totalPence: cancelled, refunded, unpaid. */
+  excluded: number;
+};
 
 /**
  * Orders grouped by the day they were placed, newest day first.
@@ -47,10 +54,14 @@ function groupByDay(orders: Order[]): Day[] {
   for (const o of orders) {
     const at = o.placedAt ?? o.createdAt;
     const key = londonDay(at);
-    const day = days.get(key) ?? { key, label: dayLabel(at), orders: [], totalPence: 0 };
+    const day = days.get(key) ?? { key, label: dayLabel(at), orders: [], totalPence: 0, excluded: 0 };
     day.orders.push(o);
-    // An order that was never paid for is not takings.
-    if (o.status !== "pending_payment" && o.status !== "cancelled" && o.status !== "refunded") {
+    // An order that was never paid for, or whose money went back, is not
+    // takings. It is still counted, and the heading says how many, so the
+    // figure and the row count cannot silently disagree.
+    if (o.status === "pending_payment" || o.status === "cancelled" || o.status === "refunded") {
+      day.excluded++;
+    } else {
       day.totalPence += o.totalPence;
     }
     days.set(key, day);
@@ -89,9 +100,12 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-sand bg-bg/50 px-4 py-2.5">
             <h3 className="text-sm font-semibold text-text">{day.label}</h3>
             <p className="text-sm text-body tabular-nums">
-              {day.orders.length} {day.orders.length === 1 ? "order" : "orders"}
+              {day.orders.length - day.excluded} {day.orders.length - day.excluded === 1 ? "order" : "orders"}
               <span className="mx-1.5 text-body/50">·</span>
               <span className="font-medium text-text">{money(day.totalPence)}</span>
+              {day.excluded > 0 && (
+                <span className="text-body/70"> · {day.excluded} not counted</span>
+              )}
             </p>
           </div>
 
