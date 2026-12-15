@@ -97,15 +97,16 @@ export function LoyaltyMembersTable({
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead className="border-b border-sand bg-bg/40">
+              {/* Points and what they are worth are one fact, so they share
+                  a column rather than each taking one. Same for orders and
+                  spend. Eight columns did not fit beside the side panel. */}
               <tr>
                 <Th>Customer</Th>
-                <Th>Tier</Th>
-                <Th className="text-right">Points</Th>
-                <Th className="text-right">Worth</Th>
-                <Th className="text-right">Earned ever</Th>
-                <Th className="text-right">Orders</Th>
-                <Th className="text-right">Spend</Th>
-                <Th className="text-right">Last order</Th>
+                <Th className="whitespace-nowrap">Tier</Th>
+                <Th className="whitespace-nowrap text-right">Points held</Th>
+                <Th className="whitespace-nowrap text-right">Earned ever</Th>
+                <Th className="whitespace-nowrap text-right">Orders</Th>
+                <Th className="whitespace-nowrap text-right">Last order</Th>
               </tr>
             </thead>
             <tbody className="divide-y divide-sand">
@@ -118,12 +119,16 @@ export function LoyaltyMembersTable({
                     </Link>
                   </Td>
                   <Td><Badge tone="accent">{TIER_LABEL[m.tier]}</Badge></Td>
-                  <Td className="text-right font-medium tabular-nums">{m.pointsBalance.toLocaleString("en-GB")}</Td>
-                  <Td className="text-right tabular-nums text-body">{gbp(m.pointsBalance * PENCE_PER_POINT)}</Td>
+                  <Td className="whitespace-nowrap text-right">
+                    <span className="block font-medium tabular-nums text-text">{m.pointsBalance.toLocaleString("en-GB")}</span>
+                    <span className="block text-xs tabular-nums text-body">{gbp(m.pointsBalance * PENCE_PER_POINT)}</span>
+                  </Td>
                   <Td className="text-right tabular-nums text-body">{m.pointsLifetime.toLocaleString("en-GB")}</Td>
-                  <Td className="text-right tabular-nums text-body">{m.ordersCount.toLocaleString("en-GB")}</Td>
-                  <Td className="text-right tabular-nums text-body">{m.lifetimeValuePence ? gbp(m.lifetimeValuePence) : "—"}</Td>
-                  <Td className="text-right text-body">{day(m.lastOrderAt)}</Td>
+                  <Td className="whitespace-nowrap text-right">
+                    <span className="block tabular-nums text-text">{m.ordersCount.toLocaleString("en-GB")}</span>
+                    <span className="block text-xs tabular-nums text-body">{m.lifetimeValuePence ? gbp(m.lifetimeValuePence) : "—"}</span>
+                  </Td>
+                  <Td className="whitespace-nowrap text-right text-body">{day(m.lastOrderAt)}</Td>
                 </tr>
               ))}
             </tbody>

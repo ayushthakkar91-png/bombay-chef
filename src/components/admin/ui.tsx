@@ -35,8 +35,12 @@ export function Panel({
   children: ReactNode;
   className?: string;
 }) {
+  // min-w-0 is load-bearing. A grid or flex child is sized to its content by
+  // default, so a Panel holding a wide table sets its column's width, pushes
+  // whatever sits beside it off the page, and the table's own overflow-x-auto
+  // never gets the chance to scroll. Outside a grid it changes nothing.
   return (
-    <section className={`rounded-lg border border-sand bg-surface ${className ?? ""}`}>
+    <section className={`min-w-0 rounded-lg border border-sand bg-surface ${className ?? ""}`}>
       {(title || actions) && (
         <div className="flex items-center justify-between gap-4 border-b border-sand px-5 py-3.5">
           <div>
