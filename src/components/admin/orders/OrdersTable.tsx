@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
 
 import type { Order } from "@/lib/repositories/orders";
@@ -29,19 +30,18 @@ const dayLabel = (iso: string) =>
 const time = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
+/** Orders shown per page. Paging happens here, not on the server. */
+const PAGE_SIZE = 25;
+
 type Day = { key: string; label: string; orders: Order[]; totalPence: number };
 
 /**
- * Orders grouped by the day they were placed.
+ * Orders grouped by the day they were placed, newest day first.
  *
- * A flat list dated every row made "how did Thursday go" a counting
- * exercise. Each day now carries its own heading with the count and the
- * takings, and the rows below it only need the time.
- *
- * Grouping happens over the page that was fetched, not the whole result,
- * so a day split across two pages shows a partial total on each. The days
- * are headings for the rows beneath them rather than a report; the
- * Overview panel is where the figure for the whole filter lives.
+ * The whole filtered set arrives at once and paging happens in the browser,
+ * so turning a page is instant and a day's heading can state the real count
+ * and takings for that day rather than whatever part of it landed on this
+ * page. The server caps the fetch, and the page says so if the cap is hit.
  */
 function groupByDay(orders: Order[]): Day[] {
   const days = new Map<string, Day>();
@@ -56,16 +56,36 @@ function groupByDay(orders: Order[]): Day[] {
     }
     days.set(key, day);
   }
-  return [...days.values()];
+  return [...days.values()].sort((a, b) => b.key.localeCompare(a.key));
 }
 
 export function OrdersTable({ orders, locationId }: { orders: Order[]; locationId: string }) {
+  const [page, setPage] = useState(1);
+
+  // Newest first, whatever order the rows arrived in.
+  const sorted = useMemo(
+    () => [...orders].sort((a, b) => (b.placedAt ?? b.createdAt).localeCompare(a.placedAt ?? a.createdAt)),
+    [orders],
+  );
+
+  const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const slice = sorted.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const days = groupByDay(slice);
+
   if (orders.length === 0) {
     return <EmptyState title="No orders" description="No orders match this filter yet." />;
   }
+
   return (
     <div className="flex flex-col gap-4">
-      {groupByDay(orders).map((day) => (
+      <p className="text-sm text-body tabular-nums">
+        {sorted.length === 1
+          ? "1 order"
+          : `${(current - 1) * PAGE_SIZE + 1}–${Math.min(current * PAGE_SIZE, sorted.length)} of ${sorted.length} orders`}
+      </p>
+
+      {days.map((day) => (
         <section key={day.key} className="overflow-hidden rounded-lg border border-sand bg-surface">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-sand bg-bg/50 px-4 py-2.5">
             <h3 className="text-sm font-semibold text-text">{day.label}</h3>
@@ -78,12 +98,14 @@ export function OrdersTable({ orders, locationId }: { orders: Order[]; locationI
 
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
+              {/* Type and payment sit under the order code rather than in
+                  columns of their own. Eight columns did not fit beside the
+                  Overview panel, and "Delivery · Cash" is read as one fact
+                  about the order anyway. */}
               <thead className="border-b border-sand">
                 <tr>
                   <Th className="whitespace-nowrap">Time</Th>
                   <Th className="whitespace-nowrap">Order</Th>
-                  <Th className="whitespace-nowrap">Type</Th>
-                  <Th className="whitespace-nowrap">Payment</Th>
                   <Th>Customer</Th>
                   <Th className="whitespace-nowrap text-right">Total</Th>
                   <Th className="whitespace-nowrap">Status</Th>
@@ -93,27 +115,34 @@ export function OrdersTable({ orders, locationId }: { orders: Order[]; locationI
               <tbody className="divide-y divide-sand">
                 {day.orders.map((o) => (
                   <tr key={o.id} className="transition-colors hover:bg-bg/30">
-                    <Td className="whitespace-nowrap tabular-nums text-body">{time(o.placedAt ?? o.createdAt)}</Td>
-                    <Td className="whitespace-nowrap">
-                      {/* The code is the handle staff already use, so it is
-                          the link to everything else about the order. */}
+                    <Td className="whitespace-nowrap align-top tabular-nums text-body">{time(o.placedAt ?? o.createdAt)}</Td>
+                    <Td className="whitespace-nowrap align-top">
                       <Link href={`/admin/orders/${o.id}`} className="font-medium text-primary underline-offset-2 hover:underline">
                         {o.code}
                       </Link>
+                      <span className="mt-0.5 flex items-center gap-1.5 text-xs capitalize text-body">
+                        {o.fulfilment}
+                        <span className="text-body/50">·</span>
+                        {/* Cash is called out because it is money still to be
+                            collected at the door, not a payment already taken. */}
+                        {o.paymentMethod === "cash"
+                          ? <span className="font-medium text-[#3a6b2e]">Cash</span>
+                          : <span>Card</span>}
+                      </span>
                     </Td>
-                    <Td className="capitalize text-body">{o.fulfilment}</Td>
-                    {/* Cash is called out because it is money still to be
-                        collected at the door, not a payment already taken. */}
-                    <Td>
-                      {o.paymentMethod === "cash"
-                        ? <Badge tone="on">Cash</Badge>
-                        : <span className="text-body">Card</span>}
-                    </Td>
-                    <Td className="text-body">{o.contactName ?? "—"}</Td>
-                    <Td className="whitespace-nowrap text-right tabular-nums">{money(o.totalPence)}</Td>
-                    <Td><Badge tone={TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge></Td>
-                    <Td className="text-right">
-                      <OrderActions order={{ id: o.id, locationId, status: o.status, fulfilment: o.fulfilment, totalPence: o.totalPence }} />
+                    <Td className="align-top text-body">{o.contactName ?? "—"}</Td>
+                    <Td className="whitespace-nowrap align-top text-right tabular-nums">{money(o.totalPence)}</Td>
+                    <Td className="align-top"><Badge tone={TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge></Td>
+                    <Td className="align-top text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <Link
+                          href={`/admin/orders/${o.id}`}
+                          className="rounded-md border border-sand px-2.5 py-1 text-xs text-body transition-colors hover:bg-sand/50 hover:text-text"
+                        >
+                          View
+                        </Link>
+                        <OrderActions order={{ id: o.id, locationId, status: o.status, fulfilment: o.fulfilment, totalPence: o.totalPence }} />
+                      </div>
                     </Td>
                   </tr>
                 ))}
@@ -122,6 +151,28 @@ export function OrdersTable({ orders, locationId }: { orders: Order[]; locationI
           </div>
         </section>
       ))}
+
+      {pages > 1 && (
+        <nav className="flex items-center justify-between text-sm" aria-label="Pages">
+          <button
+            type="button"
+            onClick={() => setPage(current - 1)}
+            disabled={current === 1}
+            className="rounded-md border border-sand px-3 py-2 text-body transition-colors hover:bg-sand/50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ← Newer
+          </button>
+          <span className="text-body tabular-nums">Page {current} of {pages}</span>
+          <button
+            type="button"
+            onClick={() => setPage(current + 1)}
+            disabled={current === pages}
+            className="rounded-md border border-sand px-3 py-2 text-body transition-colors hover:bg-sand/50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Older →
+          </button>
+        </nav>
+      )}
     </div>
   );
 }

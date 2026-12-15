@@ -1,10 +1,8 @@
-import Link from "next/link";
-
 import { requireStaff } from "@/lib/auth/dal";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { listOrdersPage, summariseOrders, type OrderFilters as Filters, type PaymentMethod } from "@/lib/repositories/orders";
-import { ORDER_STATUS_LABEL, type OrderStatus, type Fulfilment } from "@/lib/ordering/constants";
+import { type OrderStatus, type Fulfilment } from "@/lib/ordering/constants";
 import { PageHeader } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
 import { OrdersTable } from "@/components/admin/orders/OrdersTable";
@@ -12,14 +10,28 @@ import { OrderFilters, type FilterState } from "@/components/admin/orders/OrderF
 import { OrderSummary } from "@/components/admin/orders/OrderSummary";
 import { OrdersNav } from "@/components/admin/orders/OrdersNav";
 
+// "All" leads and is the default. Landing on "Past" meant the newest thing
+// on screen was the newest COMPLETED order, which at a branch that does not
+// press Complete is weeks old, and the screen looked broken rather than
+// filtered.
 const VIEWS: { value: string; label: string; statuses?: OrderStatus[] }[] = [
-  { value: "past", label: "Past", statuses: ["completed", "cancelled", "refunded"] },
+  { value: "all", label: "All", statuses: undefined },
   { value: "completed", label: "Completed", statuses: ["completed"] },
+  { value: "past", label: "Past", statuses: ["completed", "cancelled", "refunded"] },
   { value: "refunded", label: "Refunded", statuses: ["refunded"] },
   { value: "cancelled", label: "Cancelled", statuses: ["cancelled"] },
   { value: "pending_payment", label: "Abandoned", statuses: ["pending_payment"] },
-  { value: "all", label: "All", statuses: undefined },
 ];
+
+/**
+ * How many matching orders are sent to the browser at once.
+ *
+ * Paging happens in the page, not in the query, so turning a page costs
+ * nothing and a day's heading can state that day's real takings. The cap
+ * keeps a careless filter from shipping the entire order history; the page
+ * says so plainly when it is reached rather than silently truncating.
+ */
+const FETCH_CAP = 500;
 
 const PAYMENT_VALUES: PaymentMethod[] = ["cash", "card"];
 const FULFILMENT_VALUES: Fulfilment[] = ["delivery", "collection"];
@@ -72,13 +84,11 @@ export default async function OrderHistoryPage({
     q: q || undefined,
   };
 
-  const PAGE_SIZE = 10;
-  const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
   const [{ orders, total }, summary] = await Promise.all([
-    listOrdersPage(locId, { ...filters, page, pageSize: PAGE_SIZE }),
+    listOrdersPage(locId, { ...filters, page: 1, pageSize: FETCH_CAP }),
     summariseOrders(locId, filters),
   ]);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const capped = total > orders.length;
 
   const state: FilterState = {
     loc: locId,
@@ -89,22 +99,10 @@ export default async function OrderHistoryPage({
     to,
     q,
   };
-  // What is narrowing the list beyond the chosen view, so nothing is on
-  // quietly inside the collapsed section.
-  const activeCount = (payments.length ? 1 : 0) + (fulfilments.length ? 1 : 0) + (from ? 1 : 0) + (to ? 1 : 0);
-
-  const pageHref = (p: number) => {
-    const params = new URLSearchParams();
-    params.set("loc", locId);
-    params.set("status", view.value);
-    for (const v of payments) params.append("pay", v);
-    for (const v of fulfilments) params.append("mode", v);
-    if (from) params.set("from", from);
-    if (to) params.set("to", to);
-    if (q) params.set("q", q);
-    params.set("page", String(p));
-    return `/admin/orders/history?${params.toString()}`;
-  };
+  // What is narrowing the list beyond the chosen view, so a filter that is
+  // on cannot be forgotten about.
+  const activeCount =
+    (payments.length ? 1 : 0) + (fulfilments.length ? 1 : 0) + (from ? 1 : 0) + (to ? 1 : 0) + (q ? 1 : 0);
 
   return (
     <>
@@ -121,24 +119,20 @@ export default async function OrderHistoryPage({
           so narrowing the filter does not push the orders off the screen. */}
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem] lg:items-start">
         <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <p className="text-sm text-body">
-              {total === 0 ? "No orders" : `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, total)} of ${total}`}
+          {q && (
+            <p className="mb-3 text-sm text-body">
+              Matching <span className="font-medium text-text">{q}</span>
             </p>
-            {q && <p className="text-sm text-body">Matching <span className="font-medium text-text">{q}</span></p>}
-          </div>
-
-          <OrdersTable orders={orders} locationId={locId} />
-
-          {pages > 1 && (
-            <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Pages">
-              {page > 1 ? <Link href={pageHref(page - 1)} className="rounded-md border border-sand px-3 py-2 text-body transition-colors hover:bg-sand/50">← Newer</Link> : <span />}
-              <span className="text-body">Page {page} of {pages}</span>
-              {page < pages ? <Link href={pageHref(page + 1)} className="rounded-md border border-sand px-3 py-2 text-body transition-colors hover:bg-sand/50">Older →</Link> : <span />}
-            </nav>
           )}
 
-          <p className="mt-3 text-xs text-body">Statuses: {Object.values(ORDER_STATUS_LABEL).join(" · ")}</p>
+          {capped && (
+            <p role="status" className="mb-3 rounded-md border border-sand bg-brass/8 px-4 py-2.5 text-sm text-body">
+              Showing the {orders.length.toLocaleString("en-GB")} most recent of {total.toLocaleString("en-GB")} matching orders.
+              Narrow the dates to see the rest.
+            </p>
+          )}
+
+          <OrdersTable orders={orders} locationId={locId} />
         </div>
 
         <OrderSummary {...summary} />
