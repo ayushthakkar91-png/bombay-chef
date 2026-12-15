@@ -40,10 +40,15 @@ export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const { data: roleRows } = await supabase
-    .from("staff_roles")
-    .select("role, location_id")
-    .eq("profile_id", user.id);
+  // Both at once. The name is only needed to greet somebody, and does not
+  // decide whether they get in, so waiting for the roles to come back before
+  // asking for it spent a whole round trip on nothing. Every one of these
+  // leaves the building, and an admin page already makes several in a row
+  // before it can render.
+  const [{ data: roleRows }, { data: profile }] = await Promise.all([
+    supabase.from("staff_roles").select("role, location_id").eq("profile_id", user.id),
+    supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+  ]);
 
   if (!roleRows || roleRows.length === 0) return null; // authenticated, not staff
 
@@ -51,12 +56,6 @@ export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
     role: r.role as Role,
     locationId: (r.location_id as string | null) ?? null,
   }));
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .maybeSingle();
 
   return {
     userId: user.id,
