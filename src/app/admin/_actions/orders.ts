@@ -10,7 +10,6 @@ import { ORDER_TRANSITIONS, type OrderStatus } from "@/lib/ordering/constants";
 import { enqueueOrderEmail, STATUS_EMAIL } from "@/lib/ordering/notify";
 import { isStripeConfigured, createRefund } from "@/lib/stripe/client";
 import { reverseEarnForOrder } from "@/lib/loyalty/service";
-import type { TemplateId } from "@/lib/email/templates";
 
 function revalidateOrders() {
   revalidatePath("/admin/orders");
