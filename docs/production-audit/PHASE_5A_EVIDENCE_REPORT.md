@@ -308,7 +308,20 @@ The read returns null and the action exits at `fail("No captured payment to refu
 
 ---
 
-## FINDING 4 — `payments` has no UPDATE policy, so `refundOrder` never records the refund on the payment row — **HIGH (unconfirmed)**
+## FINDING 4 — `payments` has no UPDATE policy, so `refundOrder` never records the refund on the payment row — **HIGH · CONFIRMED against the live database (2026-12-17)**
+
+> **CONFIRMED.** `select policyname, cmd, roles from pg_policies where schemaname='public' and tablename='payments'` returned exactly two rows on production:
+>
+> | policyname | cmd | roles |
+> |---|---|---|
+> | `read own payments` | **SELECT** | `{public}` |
+> | `staff read payments` | **SELECT** | `{public}` |
+>
+> No `UPDATE`, no `ALL`. The inference below is now fact: the payment-status write in `refundOrder` is silently denied by RLS.
+>
+> **One correction to my own analysis.** I originally wrote that financial reporting would drift. **That was wrong.** `getSalesReport` (`src/lib/reports/queries.ts:43-64`) derives `refundedCount` and `refundedPence` from **`orders.status`**, not `payments.status` — and `orders.status` *does* update correctly, because `orders` carries a `for all` staff policy. **Sales reporting is accurate.** The confirmed impact is narrower than I claimed and is restated below.
+>
+> **Scope, verified by tracing every `payments` write:** `confirm.ts:37` inserts the payment row with the **service client**, so payment creation on order confirmation is unaffected. `orders.ts:150` is the **only** write to `payments` that uses the RLS client, and it is the only one that fails.
 
 **This was found while tracing B1 and is unrelated to the IDOR concern. It looks more serious than the issue I was asked to investigate.**
 
@@ -340,14 +353,22 @@ Resulting state after a full refund:
 | `orders.status = 'refunded'` | user client | **succeeds** — `orders` has a `for all` staff policy |
 | `payments.status = 'refunded'` | user client | **silently denied** |
 
-**Customer impact — two consequences:**
+**Customer impact — restated after confirmation:**
 
-1. **A refund can be issued more than once.** The guard is `if (!payment || payment.status !== "succeeded") return fail(...)`. Because the status never changes, the action can be run again on the same order. A *full* second attempt should be rejected by Stripe, but **repeated partial refunds would each be accepted until the cumulative total reaches the original charge.** The exposure is capped at the charge amount, but it is real money and it would not be obvious.
-2. **Financial reporting drifts.** Any figure derived from `payments.status` will not reflect refunds. `orders.status` does update, so reports built on orders stay correct — which makes the discrepancy harder to spot.
+1. **Repeated partial refunds are possible. This is the real issue.** The guard is `if (!payment || payment.status !== "succeeded") return fail(...)`. The status never changes, so the action can be run again on the same order.
+   - A **full** second refund is stopped — by **Stripe**, not by this application. `createRefund` throws, the `catch` returns `fail("Stripe refund failed: …")`.
+   - A **partial** refund can be repeated. Each call issues a fresh Stripe refund and inserts a new `refunds` row, until the cumulative total reaches the original charge. £5 refunded four times against a £20 order is four successful refunds totalling £20.
+   - Worse, a partial refund leaves `full = false`, so `orders.status` is **not** set to `refunded`. The order continues to read as `paid` and nothing on the order screen indicates money has gone back.
+   - **Bound on exposure:** Stripe caps cumulative refunds at the original charge, so no unbounded loss. `rateLimit("admin-refund", 10 per 300s)` also applies, and every call writes an `audit_log` row.
+   - **Who can do this:** a `location_manager` or above at that branch. This is an insider-error or insider-abuse scenario, **not** something an anonymous attacker can reach. Financial-integrity severity **HIGH**; exploitability **MEDIUM**.
 
-**Why this is marked UNCONFIRMED.** It rests on two things I could not verify against the running system: that all migrations are applied as written, and that no policy was added later through the Supabase dashboard (which would not appear in these files). **I have not inspected the live database.**
+2. **The admin order screen shows a stale payment state.** `getOrderAdmin` reads `payments(status, …)` and the detail page renders it as "State". A fully refunded order shows **State: succeeded** next to a **Refunded** badge. Confusing during a dispute, but cosmetic.
 
-**How to confirm — one read-only query:**
+3. **~~Financial reporting drifts~~ — WITHDRAWN.** See the correction above: sales reports read `orders.status`, which updates correctly.
+
+**Has it actually happened?** Unknown — needs the second query below. The condition requires someone to have issued a *partial* refund and then repeated it.
+
+**Confirming query already run** (2026-12-17) — result inline at the top of this finding:
 
 ```sql
 select policyname, cmd, roles
@@ -355,7 +376,7 @@ from pg_policies
 where schemaname = 'public' and tablename = 'payments';
 ```
 
-If only the two `SELECT` policies come back, the finding is confirmed. A second check against a known refunded order:
+Second check — whether this has bitten in production:
 
 ```sql
 select o.code, o.status as order_status, p.status as payment_status
@@ -396,14 +417,18 @@ Any row with `order_status = 'refunded'` and `payment_status = 'succeeded'` is d
 | 1 — Cross-branch IDOR on `/admin/orders/[id]` | **LOW** (was HIGH) | Source: three layers hold. Runtime: **NOT TESTED** | No change proposed |
 | 2 — `setOrderStatus` reports success on a no-op | **LOW** | Source-confirmed | **YES** |
 | 3 — `refundOrder` relies on RLS, no explicit branch check | **MEDIUM** (latent) | Source-confirmed | **YES** |
-| 4 — `payments` has no UPDATE policy; refund status never recorded | **HIGH** | **UNCONFIRMED** — needs one SQL query | **YES** |
+| 4 — `payments` has no UPDATE policy; refund status never recorded | **HIGH** | **CONFIRMED** on production, 2026-12-17 | **YES** |
 
 ## What I would do next, in order
 
-1. **Run the two read-only SQL queries in FINDING 4.** Two minutes, no risk, and it either confirms a live financial-integrity bug or clears it. **This is now more urgent than the IDOR question that prompted this phase.**
-2. **Grant Project Viewer on `bombay-chef`** — unblocks D1 and D2 together.
-3. **Create the two test accounts and run B1 tests 1–4**, especially step 4, the direct Server Action POST with a mismatched `locationId`.
+1. **Run the second query in FINDING 4** — whether any order is already in the mismatched state, and whether any order carries more than one `refunds` row. Read-only.
+2. **Decide the fix for FINDING 4.** Two options, both needing approval:
+   - **(a) Service client** — change `orders.ts:150` to write the payment status with `service` instead of `supabase`. The same function already writes `refunds` and `audit_log` that way, so it is consistent, one word, and widens nothing. **Recommended.**
+   - **(b) Scoped UPDATE policy** on `payments` for managers. Correct in principle, but widens RLS on the payments table and is a database change.
+   - Either way, **check the result of that update and fail loudly** rather than ignoring it, and consider gating repeat refunds on cumulative `refunds` rows rather than on `payments.status`.
+3. **Grant Project Viewer on `bombay-chef`** — unblocks D1 and D2 together.
+4. **Create the two test accounts and run B1 tests 1–4**, especially step 4, the direct Server Action POST with a mismatched `locationId`.
 
-**The headline for this phase: the IDOR concern that has been carried as HIGH since Phase 1 looks unfounded — three independent layers prevent it, and the SQL proves the database would refuse even if the application did not. But tracing it surfaced a probable refund-recording bug that matters more, and that one needs a single database query to settle.**
+**The headline for this phase: the IDOR concern carried as HIGH since Phase 1 looks unfounded — three independent layers prevent it, and the SQL proves the database would refuse even if the application did not. But tracing it surfaced a refund-recording bug that matters more, and that one is now CONFIRMED on the production database.**
 
 **Nothing has been implemented. No remediation will be attempted without your explicit approval.**
