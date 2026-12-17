@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { motion } from "framer-motion";
 
 import { submitEnquiry } from "./actions";
 import { HONEYPOT_FIELD, RENDERED_AT_FIELD } from "@/lib/antibot";
@@ -126,11 +125,12 @@ export default function ContactPage() {
                     onBlur={handleBlur}
                     className="w-full bg-transparent border-b border-[#2A211C]/20 py-2 text-[18px] text-[#2B221D] font-serif focus:outline-none transition-colors placeholder:text-[#2A211C]/20 rounded-none"
                   />
-                  <motion.div 
-                    className="absolute bottom-0 left-0 h-[1px] bg-[#B08A3E]"
-                    initial={{ width: 0 }}
-                    animate={{ width: focusedField === field.id ? "100%" : 0 }}
-                    transition={{ duration: 0.4, ease: "easeOut" }}
+                  {/* Focus underline. Was a <motion.div> animating width —
+                      a CSS transition does the same 0→100% sweep, on the same
+                      400ms easeOut curve, without loading framer-motion. */}
+                  <div
+                    className="absolute bottom-0 left-0 h-[1px] bg-[#B08A3E] transition-[width] duration-[400ms] ease-[cubic-bezier(0,0,0.58,1)]"
+                    style={{ width: focusedField === field.id ? "100%" : 0 }}
                   />
                 </div>
               ))}
@@ -152,11 +152,9 @@ export default function ContactPage() {
                   placeholder="Your message..."
                   className="w-full bg-transparent border-b border-[#2A211C]/20 py-2 text-[18px] text-[#2B221D] font-serif focus:outline-none transition-colors resize-none placeholder:text-[#2A211C]/20"
                 />
-                <motion.div 
-                  className="absolute bottom-0 left-0 h-[1px] bg-[#B08A3E]"
-                  initial={{ width: 0 }}
-                  animate={{ width: focusedField === "message" ? "100%" : 0 }}
-                  transition={{ duration: 0.4, ease: "easeOut" }}
+                <div
+                  className="absolute bottom-0 left-0 h-[1px] bg-[#B08A3E] transition-[width] duration-[400ms] ease-[cubic-bezier(0,0,0.58,1)]"
+                  style={{ width: focusedField === "message" ? "100%" : 0 }}
                 />
               </div>
 
