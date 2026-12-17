@@ -1,5 +1,3 @@
-"use client";
-
 import type { MenuCategory } from "@/data/menu";
 
 // Signature and Drinks render in their own dedicated sections, so they're
