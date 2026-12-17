@@ -139,6 +139,18 @@ async function handleEvent(supabase: SupabaseClient, eventType: string, event: R
       const charged = (object.amount as number) ?? 0;
       await recordOrderEvent(metadata.order_id, "PAYMENT_REFUNDED", { amountRefunded: refunded });
 
+      // Record the refund against the payment itself, so the admin's Payment
+      // panel stops reading "succeeded" on money that has gone back. Nothing
+      // else writes this column: the admin refund path was removed, and this
+      // handler never set it, so until now it only ever meant "the original
+      // charge cleared". The service client is required — `payments` carries
+      // SELECT policies only, so an RLS-bound write here is silently dropped.
+      const partial = charged > 0 && refunded < charged;
+      await supabase
+        .from("payments")
+        .update({ status: partial ? "partially_refunded" : "refunded" })
+        .eq("order_id", metadata.order_id);
+
       // Refunds are issued from the Stripe dashboard, not the admin panel, so this
       // webhook is the only thing that can close the order here. Without it a fully
       // refunded order keeps showing as paid to the kitchen and in the sales report.
