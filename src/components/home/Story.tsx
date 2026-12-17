@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { gsap, ScrollTrigger } from "@/utils/gsap";
+import { gsap } from "@/utils/gsap";
 import { useGSAP } from "@gsap/react";
 import Image from "next/image";
 

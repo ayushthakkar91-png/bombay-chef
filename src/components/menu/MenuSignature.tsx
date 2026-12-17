@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { gsap, ScrollTrigger } from "@/utils/gsap";
+import { ScrollTrigger } from "@/utils/gsap";
 import { useGSAP } from "@gsap/react";
 import Image from "next/image";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
