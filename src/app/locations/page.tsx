@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "next/link";
 import { OpeningHours } from "@/components/locations/OpeningHours";
 import { branchBySlug, BRANCHES } from "@/data/locations";
