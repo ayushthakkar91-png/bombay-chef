@@ -5,12 +5,9 @@ import { rateLimit } from "@/lib/ratelimit";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
 import { requireRole } from "@/lib/auth/dal";
-import { flags } from "@/lib/flags";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
 import { ORDER_TRANSITIONS, type OrderStatus } from "@/lib/ordering/constants";
 import { enqueueOrderEmail, STATUS_EMAIL } from "@/lib/ordering/notify";
-import { isStripeConfigured, createRefund } from "@/lib/stripe/client";
-import { reverseEarnForOrder } from "@/lib/loyalty/service";
 
 function revalidateOrders() {
   revalidatePath("/admin/orders");
@@ -92,95 +89,6 @@ export async function retryOrderNotification(_p: ActionState, form: FormData): P
 
   revalidateOrders();
   return ok("Notification requeued — it will retry within a minute.");
-}
-
-/** Refund (full or partial) via Stripe, then mark the order refunded on full. */
-export async function refundOrder(_p: ActionState, form: FormData): Promise<ActionState> {
-  // Refunds belong in Stripe, where they are logged against a named Stripe user.
-  //
-  // OrderActions already hides the button behind this flag, but hiding a button
-  // does not disable a Server Action: it is an HTTP endpoint, and a manager who
-  // can post to it reaches this code whether or not the button ever rendered.
-  // So the gate lives here too, where the money actually moves.
-  //
-  // Everything below is untouched, so setting NEXT_PUBLIC_FEATURE_ADMIN_REFUNDS
-  // to "true" restores admin refunds exactly as they were.
-  if (!flags.adminRefunds) {
-    return fail("Refunds are issued from the Stripe dashboard, not from here.");
-  }
-
-  if (!(await rateLimit("admin-refund", { limit: 10, windowSec: 300, failClosed: true })).ok) {
-    return fail("Too many refunds in a row — wait a few minutes.");
-  }
-  const id = str(form, "id");
-  const locationId = str(form, "locationId");
-  const amtRaw = str(form, "amountGbp"); // pounds from the admin form; blank = full
-  const amountPence = amtRaw ? Math.round(parseFloat(amtRaw) * 100) : null;
-  const reason = str(form, "reason") || "requested_by_customer";
-  if (!id || !locationId) return fail("Missing order.");
-  if (amtRaw && (!Number.isFinite(amountPence) || (amountPence as number) <= 0)) return fail("Enter a valid refund amount.");
-
-  const ctx = await requireRole("location_manager", locationId);
-  const supabase = await getUserClient();
-  const service = getServiceClient();
-  if (!supabase || !service) return fail("Database not connected.");
-
-  const { data: payment } = await supabase
-    .from("payments")
-    .select("id, provider_payment_intent, amount_pence, status")
-    .eq("order_id", id)
-    .maybeSingle();
-
-  if (!payment || payment.status !== "succeeded") {
-    return fail("No captured payment to refund. Cancel the order instead.");
-  }
-
-  const paid = payment.amount_pence as number;
-  const full = amountPence == null || amountPence >= paid;
-  const refundAmount = full ? paid : amountPence;
-  if (refundAmount <= 0) return fail("Refund amount must be greater than zero.");
-
-  let providerRefundId: string | null = null;
-  if (isStripeConfigured() && payment.provider_payment_intent) {
-    try {
-      const r = await createRefund({
-        paymentIntentId: payment.provider_payment_intent as string,
-        amountPence: full ? undefined : refundAmount,
-        reason,
-      });
-      providerRefundId = r.id;
-    } catch (e) {
-      return fail(`Stripe refund failed: ${String(e).slice(0, 160)}`);
-    }
-  }
-
-  await service.from("refunds").insert({
-    payment_id: payment.id,
-    amount_pence: refundAmount,
-    reason,
-    actor_id: ctx.userId,
-    provider_refund_id: providerRefundId,
-  });
-  await supabase.from("payments").update({ status: full ? "refunded" : "partially_refunded" }).eq("id", payment.id);
-
-  if (full) {
-    await supabase.from("orders").update({ status: "refunded" }).eq("id", id);
-    await enqueueOrderEmail(id, "order_cancelled");
-    await reverseEarnForOrder(id); // claw back loyalty points earned on this order
-    await service.rpc("release_promo", { p_order_id: id }); // free the promo on a full refund
-  }
-
-  await service.from("audit_log").insert({
-    actor_id: ctx.userId,
-    action: "order.refund",
-    entity: "orders",
-    entity_id: id,
-    location_id: locationId,
-    after: { amount_pence: refundAmount, full, provider_refund_id: providerRefundId },
-  });
-
-  revalidateOrders();
-  return ok(full ? "Order refunded." : `Refunded £${(refundAmount / 100).toFixed(2)}.`);
 }
 
 /**
