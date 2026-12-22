@@ -218,6 +218,12 @@ export function LiveOrders({ orders, locationId }: { orders: OrderDetail[]; loca
                         {o.discountPence > 0 && (
                           <Line label={`Discount${o.promoCode ? ` (${o.promoCode})` : ""}`} value={`−${money(o.discountPence)}`} />
                         )}
+                        {/* Both are in the total the customer paid, so leaving
+                            them out made the breakdown fail to add up — a £3
+                            tip read as £3 of nowhere, and a gift card as money
+                            missing. The printed ticket has always shown the tip. */}
+                        {o.tipPence > 0 && <Line label="Driver tip" value={money(o.tipPence)} />}
+                        {o.giftCardPence > 0 && <Line label="Gift card" value={`−${money(o.giftCardPence)}`} />}
                         <Line label="Total" value={money(o.totalPence)} />
                         <Line label="Payment" value={o.isCash ? "Cash — not yet collected" : "Paid online"} />
                         {/* "paid" is the status an order reaches when it is PLACED,
