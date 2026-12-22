@@ -4,13 +4,16 @@ import "server-only";
  * Telegram Bot API client (REST, no SDK). Bot token is server-only — NEVER
  * NEXT_PUBLIC. Telegram is a NOTIFICATION CHANNEL, never a source of truth: a
  * failure here must not affect order/payment state. Config via env:
- *   TELEGRAM_BOT_TOKEN     — the bot's token (server secret)
- *   TELEGRAM_CHAT_ID       — the restaurant's chat/group id to notify
- *   TELEGRAM_WEBHOOK_SECRET— shared secret for the callback webhook
+ *   TELEGRAM_BOT_TOKEN      — the bot's token (server secret)
+ *   TELEGRAM_CHAT_ID        — the kitchen chat: live order alerts and their buttons
+ *   TELEGRAM_REPORTS_CHAT_ID— optional second chat for close-of-day and weekly
+ *                             reports. Unset, reports go to the kitchen chat.
+ *   TELEGRAM_WEBHOOK_SECRET — shared secret for the callback webhook
  */
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID;
+const REPORTS_CHAT_ID = process.env.TELEGRAM_REPORTS_CHAT_ID;
 
 export function isTelegramConfigured(): boolean {
   return Boolean(TOKEN && CHAT_ID);
@@ -18,6 +21,18 @@ export function isTelegramConfigured(): boolean {
 
 export function restaurantChatId(): string | null {
   return CHAT_ID ?? null;
+}
+
+/**
+ * Where the close-of-day and weekly reports go.
+ *
+ * Kept separate from the kitchen chat on purpose. The kitchen chat is a working
+ * queue — order alerts with Accept buttons, read mid-service — and takings
+ * belong somewhere quieter. Falls back to the kitchen chat when no reports chat
+ * is set, so reports are never silently dropped.
+ */
+export function reportsChatId(): string | null {
+  return REPORTS_CHAT_ID ?? CHAT_ID ?? null;
 }
 
 export type InlineButton = { text: string; callback_data: string };
