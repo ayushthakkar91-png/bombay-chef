@@ -10,10 +10,7 @@
     { "path": "/api/cron/notifications", "schedule": "30 22 * * *" },
     { "path": "/api/cron/reconcile", "schedule": "*/5 * * * *" },
 
-    { "path": "/api/cron/daily-summary", "schedule": "45 22 * * *" },
-    { "path": "/api/cron/daily-summary", "schedule": "45 23 * * *" },
-
-    { "path": "/api/cron/weekly-summary", "schedule": "0 8 * * 1" },
-    { "path": "/api/cron/weekly-summary", "schedule": "0 9 * * 1" }
+    { "path": "/api/cron/daily-summary", "schedule": "45 22,23 * * *" },
+    { "path": "/api/cron/weekly-summary", "schedule": "0 8,9 * * 1" }
   ]
 }
