@@ -94,16 +94,16 @@ create index if not exists delivery_tiers_loc_idx on delivery_tiers (location_id
 Idempotent and safe to run twice. **The `cross join` is the important line** — it
 is what makes the change invisible to customers on day one.
 
-> **Unverified: the constraint name.** `delivery_tiers_max_miles_key` is
-> Postgres's default name for a `unique` on that column, but I have no database
-> access and have not confirmed it. **Check before running:**
-> ```sql
+> **Constraint name: CONFIRMED against production, 2026-12-22.**
+> ```
 > select conname from pg_constraint
 >  where conrelid = 'delivery_tiers'::regclass and contype = 'u';
+>
+> → delivery_tiers_max_miles_key
 > ```
-> If it differs, the `drop constraint` silently does nothing (`if exists`), the
-> old global unique survives, and **the second branch fails to save**. This is
-> the one line that must be confirmed against the real database first.
+> The name in the migration is correct, so the `drop constraint` will actually
+> fire. This was the one line that could have silently failed and left the second
+> branch unable to save its charges.
 
 RLS is **not** changed. The existing `managers write delivery_tiers` policy
 (`role_at_least('restaurant_manager')`, no location) continues to govern writes —
@@ -269,10 +269,10 @@ Every factual claim above was checked against the code and schema on
 | 9 | ~~Branch-scoped managers will edit their own charges~~ | **WRONG** — RLS and `requireRole` are both org-wide; not changed |
 | 10 | ~~Table goes "inside each branch's card"~~ | **WRONG** — `LocationsManager` is a table + modal. The right home is the existing per-branch loop at `page.tsx:32-38` |
 | 11 | ~~All three branches need an editor~~ | **WRONG** — Kilburn is `provider: "external"`; only Balham and Battersea are in `orderingLocs` |
-| 12 | Constraint name `delivery_tiers_max_miles_key` | **UNVERIFIED** — no database access. Must be confirmed before running the migration |
+| 12 | Constraint name `delivery_tiers_max_miles_key` | **CONFIRMED against production** 2026-12-22 — `pg_constraint` returns exactly that name |
 | 13 | Three branches exist in seed data | **Confirmed** — balham, battersea, kilburn |
 | 14 | `0030` seeds 1/2/3-mile bands | **Confirmed**, and it only seeds when the table is empty — the office's edited 1 mi / 1.5 mi bands are safe |
 
-**Still unverified, and not verifiable from here:** the live row contents of
-`delivery_tiers`, the real constraint name (#12), and whether migrations
-`0031`–`0038` are all applied in production. All three need database access.
+**Still unverified:** the live row contents of `delivery_tiers`, and whether
+migrations `0031`–`0038` are all applied in production. The constraint name (#12)
+is now confirmed.
