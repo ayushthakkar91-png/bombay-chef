@@ -3,7 +3,7 @@ import "server-only";
 import { getServiceClient } from "@/lib/supabase/clients";
 import { outcodeOf, formatPostcode } from "./postcode";
 import { geocodePostcode, distanceMiles } from "./geocode";
-import { listDeliveryTiers, feeForMiles, maxDeliveryMiles } from "./delivery-tiers";
+import { listDeliveryTiers, listDeliveryTiersFor, feeForMiles, maxDeliveryMiles } from "./delivery-tiers";
 
 export type DeliveryCheck = {
   served: boolean;
@@ -57,15 +57,18 @@ const oneLoc = (j: unknown): ZoneLoc | null => { const x = j as ZoneLoc | ZoneLo
  * right kitchen and charges the right delivery fee. It used to be made by
  * sorting on the flat delivery fee with distance never consulted.
  *
- * A branch qualifies only if the postcode is inside BOTH its own radius and
- * the furthest delivery band. Nearest then wins, and a cheaper fee breaks a
+ * A branch qualifies only if the postcode is inside BOTH its own radius and its
+ * own furthest delivery band. Nearest then wins, and a cheaper fee breaks a
  * tie — at equal distance the customer should pay less.
+ *
+ * The band limit travels with the candidate rather than being passed in once:
+ * since 0039 each branch has its own bands, so one branch's furthest band must
+ * never decide how far another branch will go.
  */
-export function pickNearestBranch<T extends { miles: number; feePence: number; withinBands: boolean; radiusMiles: number }>(
+export function pickNearestBranch<T extends { miles: number; feePence: number; withinBands: boolean; radiusMiles: number; bandLimitMiles: number | null }>(
   candidates: T[],
-  bandLimitMiles: number | null,
 ): T | null {
-  const limit = (c: T) => Math.min(c.radiusMiles, bandLimitMiles ?? Infinity);
+  const limit = (c: T) => Math.min(c.radiusMiles, c.bandLimitMiles ?? Infinity);
   const reachable = candidates
     .filter((c) => c.withinBands && c.miles <= limit(c))
     .sort((a, b) => a.miles - b.miles || a.feePence - b.feePence);
@@ -73,6 +76,7 @@ export function pickNearestBranch<T extends { miles: number; feePence: number; w
 }
 
 type Candidate = {
+  id: string;
   slug: string;
   name: string;
   min_order_pence: number;
@@ -98,7 +102,7 @@ async function nearestByDistance(
   const { data } = await supabase
     .from("locations")
     .select(
-      "slug, name, min_order_pence, prep_time_min, delivery_time_min, delivery_fee_pence, latitude, longitude, delivery_radius_miles",
+      "id, slug, name, min_order_pence, prep_time_min, delivery_time_min, delivery_fee_pence, latitude, longitude, delivery_radius_miles",
     )
     .eq("is_active", true)
     .eq("delivery_enabled", true);
@@ -111,12 +115,14 @@ async function nearestByDistance(
   const dest = await geocodePostcode(rawPostcode);
   if (!dest) return null;
 
-  const tiers = await listDeliveryTiers();
-  const bandLimit = maxDeliveryMiles(tiers);
+  // Each branch is judged against its own bands, so they are fetched together
+  // rather than one round trip per branch.
+  const tiersByLocation = await listDeliveryTiersFor(mappable.map((l) => l.id));
 
   const best = pickNearestBranch(
     mappable.map((l) => {
       const miles = distanceMiles({ lat: l.latitude as number, lng: l.longitude as number }, dest);
+      const tiers = tiersByLocation.get(l.id) ?? [];
       const tierFee = feeForMiles(miles, tiers);
       return {
         l,
@@ -124,9 +130,9 @@ async function nearestByDistance(
         feePence: tierFee ?? deliveryFeeForMiles(miles),
         withinBands: tiers.length === 0 || tierFee != null,
         radiusMiles: l.delivery_radius_miles as number,
+        bandLimitMiles: maxDeliveryMiles(tiers),
       };
     }),
-    bandLimit,
   );
   if (!best) return null;
 
@@ -231,11 +237,11 @@ export async function checkDelivery(locationSlug: string, rawPostcode: string): 
     const dest = await geocodePostcode(rawPostcode);
     if (dest) {
       const miles = distanceMiles({ lat, lng }, dest);
-      const tiers = await listDeliveryTiers();
-      // Distance bands (1 mile free, 2 miles £1.99, 3 miles £3.99 by default)
-      // decide both the fee and how far we will go. Falling outside every band
-      // means "too far", not "free". With no bands configured we keep the old
-      // per-mile rule so a missing migration cannot stop deliveries.
+      const tiers = await listDeliveryTiers(loc.id as string);
+      // This branch's own distance bands decide both the fee and how far it
+      // will go. Falling outside every band means "too far", not "free". A
+      // branch with no bands keeps the per-mile rule, so neither an unset
+      // branch nor a database still waiting on 0039 can stop deliveries.
       const tierFee = feeForMiles(miles, tiers);
       const bandLimit = maxDeliveryMiles(tiers);
       const limit = bandLimit != null ? Math.min(radius, bandLimit) : radius;

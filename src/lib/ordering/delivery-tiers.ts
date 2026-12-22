@@ -5,22 +5,62 @@ import { getServiceClient } from "@/lib/supabase/clients";
 /** One distance band: everything up to and including `maxMiles` costs `feePence`. */
 export type DeliveryTier = { maxMiles: number; feePence: number };
 
+const toTier = (t: Record<string, unknown>): DeliveryTier => ({
+  maxMiles: Number(t.max_miles),
+  feePence: Number(t.fee_pence),
+});
+const usable = (t: DeliveryTier) => Number.isFinite(t.maxMiles) && Number.isFinite(t.feePence);
+
 /**
- * The delivery bands, cheapest distance first. Shared by every branch (see
- * migration 0030). An empty list means none are configured — callers fall back
- * to the old per-mile rule so a missing migration can never stop deliveries.
+ * One branch's delivery bands, cheapest distance first (see migration 0039 —
+ * these used to be shared by every branch).
+ *
+ * An empty list means this branch has none configured, and callers fall back to
+ * the per-mile rule. That is deliberate: a branch whose bands have not been set,
+ * or a database where 0039 has not run yet, keeps taking deliveries rather than
+ * refusing them.
  */
-export async function listDeliveryTiers(): Promise<DeliveryTier[]> {
+export async function listDeliveryTiers(locationId: string): Promise<DeliveryTier[]> {
   const supabase = getServiceClient();
-  if (!supabase) return [];
+  if (!supabase || !locationId) return [];
   const { data, error } = await supabase
     .from("delivery_tiers")
     .select("max_miles, fee_pence")
+    .eq("location_id", locationId)
     .order("max_miles", { ascending: true });
   if (error || !data) return [];
-  return data
-    .map((t) => ({ maxMiles: Number(t.max_miles), feePence: Number(t.fee_pence) }))
-    .filter((t) => Number.isFinite(t.maxMiles) && Number.isFinite(t.feePence));
+  return data.map(toTier).filter(usable);
+}
+
+/**
+ * Bands for several branches at once, keyed by location id.
+ *
+ * The branch picker compares every candidate branch against its own bands, and
+ * doing that one query per branch would be a round trip each. Branches with no
+ * bands are absent from the map; callers should read a missing key as [].
+ */
+export async function listDeliveryTiersFor(locationIds: string[]): Promise<Map<string, DeliveryTier[]>> {
+  const out = new Map<string, DeliveryTier[]>();
+  const supabase = getServiceClient();
+  const ids = [...new Set(locationIds.filter(Boolean))];
+  if (!supabase || ids.length === 0) return out;
+
+  const { data, error } = await supabase
+    .from("delivery_tiers")
+    .select("location_id, max_miles, fee_pence")
+    .in("location_id", ids)
+    .order("max_miles", { ascending: true });
+  if (error || !data) return out;
+
+  for (const row of data) {
+    const id = row.location_id as string;
+    const tier = toTier(row);
+    if (!usable(tier)) continue;
+    const list = out.get(id);
+    if (list) list.push(tier);
+    else out.set(id, [tier]);
+  }
+  return out;
 }
 
 /**
