@@ -30,6 +30,15 @@ begin;
 alter table delivery_tiers add column if not exists location_id uuid
   references locations(id) on delete cascade;
 
+-- Drop the old global unique BEFORE copying anything.
+--
+-- max_miles was unique across the whole table, so copying a 1.00 mile band onto
+-- Balham collided with the shared 1.00 row that is still sitting there. With
+-- `on conflict do nothing` every copied row was silently skipped and the copy
+-- moved nothing at all. Dropping it here is what lets the same distance exist
+-- once per branch, which is the whole point of this migration.
+alter table delivery_tiers drop constraint if exists delivery_tiers_max_miles_key;
+
 -- Every branch inherits the bands as they stand today.
 --
 -- Order matters: copy first, delete the originals after. Reversed, the shared
@@ -57,12 +66,9 @@ delete from delivery_tiers where location_id is null;
 
 alter table delivery_tiers alter column location_id set not null;
 
--- max_miles was unique across the whole table, which would let the first branch
--- save a 1 mile band and refuse it to every other branch. It is the pair that
--- has to be unique now. The constraint name was confirmed against production
--- before this was written.
-alter table delivery_tiers drop constraint if exists delivery_tiers_max_miles_key;
-
+-- It is the pair that has to be unique now: one row per distance per branch, so
+-- two branches can both have a 1 mile band. The old global unique was dropped
+-- further up, before the copy, because it would have blocked the copy itself.
 create unique index if not exists delivery_tiers_loc_miles_idx
   on delivery_tiers (location_id, max_miles);
 
