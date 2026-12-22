@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/admin/ui";
 import { LocationsManager } from "@/components/admin/LocationsManager";
 import { OrderingToggle } from "@/components/admin/orders/OrderingToggle";
 import { DeliveryTiers } from "@/components/admin/DeliveryTiers";
-import { listDeliveryTiers } from "@/lib/ordering/delivery-tiers";
+import { listDeliveryTiersFor } from "@/lib/ordering/delivery-tiers";
 import { getAllOrderingHours } from "@/lib/repositories/ordering-hours";
 import { OrderingHours } from "@/components/admin/OrderingHours";
 
@@ -14,7 +14,6 @@ export default async function LocationsPage() {
   const ctx = await requireRole("location_manager");
   const locations = await listLocations();
   const canManage = can(ctx, "restaurant_manager");
-  const deliveryTiers = await listDeliveryTiers();
 
   // Every branch that takes online orders gets its own pause switch and its
   // own hours. This used to find() the first one, so when Battersea joined it
@@ -22,6 +21,8 @@ export default async function LocationsPage() {
   const orderingLocs = locations.filter((l) => isInternalOrdering(l.slug));
   const orderingStatuses = await Promise.all(orderingLocs.map((l) => getOrderingStatusById(l.id)));
   const hoursByLocation = await getAllOrderingHours();
+  // Delivery charges are per branch since 0039, fetched for all of them at once.
+  const tiersByLocation = await listDeliveryTiersFor(orderingLocs.map((l) => l.id));
 
   return (
     <>
@@ -34,12 +35,14 @@ export default async function LocationsPage() {
           <p className="text-xs font-semibold uppercase tracking-wide text-body/80">Online ordering — {loc.name}</p>
           <OrderingToggle locationId={loc.id} initialAccepting={orderingStatuses[i].accepting} initialMessage={orderingStatuses[i].message} />
           <OrderingHours locationId={loc.id} locationName={loc.name} hours={hoursByLocation[loc.id] ?? []} />
+          <DeliveryTiers
+            locationId={loc.id}
+            locationName={loc.name}
+            tiers={tiersByLocation.get(loc.id) ?? []}
+            canManage={canManage}
+          />
         </div>
       ))}
-      <div className="mb-6">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-body/80">Delivery charges — all branches</p>
-        <DeliveryTiers tiers={deliveryTiers} canManage={canManage} />
-      </div>
       <LocationsManager locations={locations} canManage={canManage} />
     </>
   );

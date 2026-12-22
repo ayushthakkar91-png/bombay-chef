@@ -14,14 +14,25 @@ const toRows = (tiers: DeliveryTier[]): Row[] =>
     : [{ maxMiles: "1", fee: "0.00" }];
 
 /**
- * Delivery charge by distance. Each row is "up to this many miles costs this
- * much"; anything past the last row is out of range and the customer is offered
- * collection instead.
+ * One branch's delivery charge by distance. Each row is "up to this many miles
+ * costs this much"; anything past the last row is out of range for this branch
+ * and the customer is offered collection instead.
  *
- * These bands apply to every branch. A branch can still be more restrictive
- * through its own delivery radius, and "free delivery over £X" always wins.
+ * These bands belong to this branch alone — another branch's charges are set
+ * separately and never affect it. The branch's own delivery radius can still cut
+ * it shorter, and "free delivery over £X" always wins.
  */
-export function DeliveryTiers({ tiers, canManage }: { tiers: DeliveryTier[]; canManage: boolean }) {
+export function DeliveryTiers({
+  locationId,
+  locationName,
+  tiers,
+  canManage,
+}: {
+  locationId: string;
+  locationName: string;
+  tiers: DeliveryTier[];
+  canManage: boolean;
+}) {
   const [rows, setRows] = useState<Row[]>(toRows(tiers));
   const [pending, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
@@ -49,7 +60,7 @@ export function DeliveryTiers({ tiers, canManage }: { tiers: DeliveryTier[]; can
       return;
     }
     start(async () => {
-      const r = await saveDeliveryTiers(parsed);
+      const r = await saveDeliveryTiers(locationId, parsed);
       if (r.ok) {
         setNote("Saved");
         setTimeout(() => setNote(null), 1800);
@@ -66,10 +77,16 @@ export function DeliveryTiers({ tiers, canManage }: { tiers: DeliveryTier[]; can
     <div className="rounded-lg border border-sand bg-surface p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="font-medium text-text">Delivery charges by distance</p>
+          <p className="font-medium text-text">Delivery charges by distance — {locationName}</p>
           <p className="mt-0.5 text-sm text-body">
-            Each band covers everything up to that distance. Past the last band we don&apos;t deliver.
+            Each band covers everything up to that distance. Past the last band {locationName} doesn&apos;t deliver.
+            These charges are {locationName}&apos;s alone — other branches are set separately.
           </p>
+          {tiers.length === 0 && (
+            <p className="mt-1 text-sm text-[#8a2208]">
+              No charges set for {locationName} yet, so delivery falls back to £1 per started mile.
+            </p>
+          )}
         </div>
         {note && <span className="shrink-0 text-sm text-emerald-700">{note}</span>}
       </div>
@@ -120,9 +137,9 @@ export function DeliveryTiers({ tiers, canManage }: { tiers: DeliveryTier[]; can
 
       {furthest && (
         <p className="mt-3 text-xs text-body/80">
-          Anyone more than {furthest} miles away is told we don&apos;t deliver that far, and is offered collection.
-          A branch with a smaller delivery radius stays limited to its own radius, and &ldquo;free delivery over £X&rdquo;
-          still makes delivery free at any distance.
+          Anyone more than {furthest} miles from {locationName} is told it doesn&apos;t deliver that far, and is
+          offered collection. If {locationName}&apos;s delivery radius is smaller than {furthest} miles, the radius
+          wins, and &ldquo;free delivery over £X&rdquo; still makes delivery free at any distance.
         </p>
       )}
 
