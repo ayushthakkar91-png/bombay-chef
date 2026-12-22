@@ -8,6 +8,8 @@
     { "path": "/api/cron/marketing", "schedule": "0 3 * * *" },
     { "path": "/api/cron/loyalty", "schedule": "0 9 * * *" },
     { "path": "/api/cron/notifications", "schedule": "30 22 * * *" },
-    { "path": "/api/cron/reconcile", "schedule": "*/5 * * * *" }
+    { "path": "/api/cron/reconcile", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/daily-summary", "schedule": "45 23 * * *" },
+    { "path": "/api/cron/weekly-summary", "schedule": "0 9 * * 1" }
   ]
 }

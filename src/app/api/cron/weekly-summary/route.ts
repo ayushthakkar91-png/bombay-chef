@@ -30,10 +30,11 @@ function londonWhen(d: Date): { weekday: number; hour: number } {
  * change on the previous week, then the same split by branch. Both weeks are
  * complete Monday-to-Sunday, so the comparison is like for like.
  *
- * Sent at 09:00 London on Mondays. As with the close-of-day message, Vercel
- * crons run in UTC and 09:00 London is 09:00 UTC in winter but 08:00 in summer,
- * so two entries are scheduled an hour apart and this route only sends when
- * London says it is Monday and the hour is 9. Exactly one qualifies.
+ * Scheduled once, 09:00 UTC on Mondays, which London reads as 09:00 in winter
+ * and 10:00 in summer. Both are Monday morning and the week being reported is
+ * the one that ended yesterday either way, so the hour does not have to be
+ * pinned. Vercel rejects multi-entry and comma-list schedules here, so a plain
+ * single hour is the only shape available.
  *
  * `?force=1` sends immediately whatever the day. `?date=` picks the Monday to
  * report from. Both still require the secret.
@@ -52,8 +53,11 @@ export async function GET(request: Request) {
   const force = searchParams.get("force") === "1";
   const { weekday, hour } = londonWhen(now);
 
-  if (!force && !(weekday === 1 && hour === 9)) {
-    return NextResponse.json({ ok: true, skipped: `not Monday 09:00 London (weekday ${weekday}, hour ${hour})` });
+  // Scheduled 0 9 * * 1 UTC: Monday 09:00 London in winter, 10:00 in summer.
+  // Either is a Monday morning, which is all this needs — the week it reports
+  // is the one that ended yesterday regardless of the hour.
+  if (!force && !(weekday === 1 && hour >= 8 && hour <= 11)) {
+    return NextResponse.json({ ok: true, skipped: `not Monday morning in London (weekday ${weekday}, hour ${hour})` });
   }
 
   const todayISO = searchParams.get("date") || londonDateISO(now);

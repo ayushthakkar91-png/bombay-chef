@@ -25,12 +25,15 @@ function londonHourMinute(d: Date): { hour: number; minute: number } {
  * How many orders, what they came to, and how much of that was cash — per
  * branch, then totalled. The cash figure is the one that should match the till.
  *
- * Sent at 23:45 London, which is why the schedule looks odd. Vercel crons run in
- * UTC, and 23:45 London is 23:45 UTC in winter but 22:45 UTC in summer, so a
- * single entry would drift an hour twice a year and summarise the wrong day. Two
- * entries are scheduled instead, an hour apart, and this route only sends when
- * London's clock is actually in the 23:30–23:59 window. Exactly one of them
- * qualifies on any given day, whichever way the clocks have gone.
+ * Scheduled once, at 23:45 UTC. London reads that as 23:45 in winter and 00:45
+ * in summer, and both are the right moment to close the day — all that differs
+ * is which date the takings belong to, so the route decides that rather than
+ * the schedule.
+ *
+ * An earlier version used two entries an hour apart to pin it to 23:45 London
+ * year round. Vercel rejected the deploy outright, both with two entries
+ * sharing a path and with a comma hour list. Every schedule that works in this
+ * file is a plain single hour, so that is what this uses.
  *
  * `?force=1` sends immediately whatever the time, for testing. `?date=` picks a
  * specific London day. Both still require the secret.
@@ -47,14 +50,18 @@ export async function GET(request: Request) {
 
   const now = new Date();
   const force = searchParams.get("force") === "1";
-  const { hour, minute } = londonHourMinute(now);
+  const { hour } = londonHourMinute(now);
 
-  // The other cron entry is the one that lines up with 23:45 London today.
-  if (!force && !(hour === 23 && minute >= 30)) {
-    return NextResponse.json({ ok: true, skipped: `not the close-of-day window (London ${hour}:${String(minute).padStart(2, "0")})` });
+  // Scheduled 45 23 * * * UTC, which London reads as 23:45 in winter and 00:45
+  // in summer. Both are the right moment — the difference is only which day
+  // they belong to, and that is decided below rather than by another entry.
+  if (!force && hour !== 23 && hour !== 0) {
+    return NextResponse.json({ ok: true, skipped: `not the close-of-day window (London hour ${hour})` });
   }
 
-  const dateISO = searchParams.get("date") || londonDateISO(now);
+  // Past midnight in London the day being closed is the one that just ended.
+  const closing = hour === 0 ? new Date(now.getTime() - 2 * 60 * 60 * 1000) : now;
+  const dateISO = searchParams.get("date") || londonDateISO(closing);
   const summary = await getDailySummary(dateISO);
   if (!summary) return NextResponse.json({ error: "Database not connected." }, { status: 503 });
 
