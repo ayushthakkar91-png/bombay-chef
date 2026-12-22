@@ -20,6 +20,13 @@
 -- charge the fallback price until this ran.
 -- ============================================================================
 
+-- One transaction. The delete below only makes sense if the copy above it
+-- succeeded, and these are live delivery prices: either the whole thing lands or
+-- none of it does. Without this, a copy that failed or matched nothing would
+-- still be followed by the delete, and every branch would drop to the per-mile
+-- fallback with nothing on screen to say why.
+begin;
+
 alter table delivery_tiers add column if not exists location_id uuid
   references locations(id) on delete cascade;
 
@@ -33,6 +40,18 @@ select l.id, t.max_miles, t.fee_pence
   cross join delivery_tiers t
  where t.location_id is null
 on conflict do nothing;
+
+-- Refuse to go further if the copy produced nothing. Hitting this means the
+-- delete below would have thrown the only copy of the bands away, so the whole
+-- transaction is rolled back instead and the table is left exactly as it was.
+do $$
+declare copied int;
+begin
+  select count(*) into copied from delivery_tiers where location_id is not null;
+  if copied = 0 then
+    raise exception 'No bands were copied to any branch — rolling back rather than deleting the originals. Check that locations has rows.';
+  end if;
+end $$;
 
 delete from delivery_tiers where location_id is null;
 
@@ -52,6 +71,8 @@ create index if not exists delivery_tiers_loc_idx
 
 comment on column delivery_tiers.location_id is
   'The branch these bands belong to. Each branch sets its own delivery charges in Admin -> Locations.';
+
+commit;
 
 -- ============================================================================
 -- Check
