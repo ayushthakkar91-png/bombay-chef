@@ -7,8 +7,9 @@ import { LocationsManager } from "@/components/admin/LocationsManager";
 import { OrderingToggle } from "@/components/admin/orders/OrderingToggle";
 import { DeliveryTiers } from "@/components/admin/DeliveryTiers";
 import { listDeliveryTiersFor } from "@/lib/ordering/delivery-tiers";
-import { getAllOrderingHours } from "@/lib/repositories/ordering-hours";
+import { getAllOrderingHours, getAllOrderingOverrides } from "@/lib/repositories/ordering-hours";
 import { OrderingHours } from "@/components/admin/OrderingHours";
+import { OrderingDateOverrides } from "@/components/admin/OrderingDateOverrides";
 
 export default async function LocationsPage() {
   const ctx = await requireRole("location_manager");
@@ -21,6 +22,8 @@ export default async function LocationsPage() {
   const orderingLocs = locations.filter((l) => isInternalOrdering(l.slug));
   const orderingStatuses = await Promise.all(orderingLocs.map((l) => getOrderingStatusById(l.id)));
   const hoursByLocation = await getAllOrderingHours();
+  // Christmas, bank holidays, a day a branch shuts — per branch, like the hours.
+  const overridesByLocation = await getAllOrderingOverrides();
   // Delivery charges are per branch since 0039, fetched for all of them at once.
   const tiersByLocation = await listDeliveryTiersFor(orderingLocs.map((l) => l.id));
 
@@ -35,6 +38,7 @@ export default async function LocationsPage() {
           <p className="text-xs font-semibold uppercase tracking-wide text-body/80">Online ordering — {loc.name}</p>
           <OrderingToggle locationId={loc.id} initialAccepting={orderingStatuses[i].accepting} initialMessage={orderingStatuses[i].message} />
           <OrderingHours locationId={loc.id} locationName={loc.name} hours={hoursByLocation[loc.id] ?? []} />
+          <OrderingDateOverrides locationId={loc.id} locationName={loc.name} overrides={overridesByLocation[loc.id] ?? []} />
           <DeliveryTiers
             locationId={loc.id}
             locationName={loc.name}

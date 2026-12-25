@@ -16,7 +16,7 @@ import { confirmPaidOrder } from "@/lib/ordering/confirm";
 import { getShoppingCustomer } from "@/lib/auth/customer";
 import { isInternalOrdering } from "@/lib/ordering/routing";
 import { getOrderingStatusBySlug } from "@/lib/repositories/ordering-status";
-import { getOrderingHours } from "@/lib/repositories/ordering-hours";
+import { getOrderingHours, getOrderingOverrides } from "@/lib/repositories/ordering-hours";
 import { closedMessage, isOpenAt, isValidSlot, slotsForToday } from "@/lib/ordering/hours";
 import { recordOrderEvent } from "@/lib/ordering/events";
 import type { CartLineInput } from "@/lib/ordering/types";
@@ -117,19 +117,21 @@ export async function orderingWindowAction(locationSlug: string, fulfilment: Ful
   const locationId = await locationIdFromSlug(locationSlug);
   if (!locationId) return { openNow: false, closedMessage: "That location isn't available.", slots: [] };
 
-  const hours = await getOrderingHours(locationId);
+  const [hours, overrides] = await Promise.all([getOrderingHours(locationId), getOrderingOverrides(locationId)]);
   // No hours configured: the branch has never been set up, and refusing every
-  // order would be a worse failure than taking one out of hours.
-  if (hours.length === 0) return { openNow: true, closedMessage: "", slots: [] };
+  // order would be a worse failure than taking one out of hours. A date
+  // override still counts as set up — a branch closed for Christmas and
+  // nothing else must not read as open all day.
+  if (hours.length === 0 && overrides.length === 0) return { openNow: true, closedMessage: "", slots: [] };
 
   const now = new Date();
   const lead = await leadMinutesFor(locationId, fulfilment);
   const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 
   return {
-    openNow: isOpenAt(hours, now, fulfilment),
-    closedMessage: isOpenAt(hours, now, fulfilment) ? "" : closedMessage(hours, now, fulfilment),
-    slots: slotsForToday(hours, now, fulfilment, { leadMinutes: lead }).map((d) => ({
+    openNow: isOpenAt(hours, now, fulfilment, overrides),
+    closedMessage: isOpenAt(hours, now, fulfilment, overrides) ? "" : closedMessage(hours, now, fulfilment, overrides),
+    slots: slotsForToday(hours, now, fulfilment, { leadMinutes: lead }, overrides).map((d) => ({
       value: d.toISOString(),
       label: fmt.format(d),
     })),
@@ -245,19 +247,22 @@ async function createCheckoutInner(input: CheckoutInput): Promise<CheckoutResult
   // the kitchen offered.
   const hoursLocationId = await locationIdFromSlug(input.locationSlug);
   if (!hoursLocationId) return { ok: false, error: "That location isn't available." };
-  const hours = await getOrderingHours(hoursLocationId);
-  if (hours.length > 0) {
+  const [hours, overrides] = await Promise.all([
+    getOrderingHours(hoursLocationId),
+    getOrderingOverrides(hoursLocationId),
+  ]);
+  if (hours.length > 0 || overrides.length > 0) {
     const now = new Date();
     const lead = await leadMinutesFor(hoursLocationId, input.fulfilment);
     const wanted = input.scheduledFor ? new Date(input.scheduledFor) : null;
 
     if (wanted) {
       if (Number.isNaN(wanted.getTime())) return { ok: false, error: "Please choose a time." };
-      if (!isValidSlot(hours, now, wanted, input.fulfilment, { leadMinutes: lead })) {
+      if (!isValidSlot(hours, now, wanted, input.fulfilment, { leadMinutes: lead }, overrides)) {
         return { ok: false, error: "That time is no longer available — please choose another." };
       }
-    } else if (!isOpenAt(hours, now, input.fulfilment)) {
-      return { ok: false, error: closedMessage(hours, now, input.fulfilment) };
+    } else if (!isOpenAt(hours, now, input.fulfilment, overrides)) {
+      return { ok: false, error: closedMessage(hours, now, input.fulfilment, overrides) };
     }
   }
   const name = input.contact?.name?.trim();

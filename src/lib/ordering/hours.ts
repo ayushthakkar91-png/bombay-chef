@@ -26,6 +26,57 @@ export type DayHours = {
   isOpen: boolean;
 };
 
+/**
+ * One branch's hours for ONE named date, overriding that date's weekday row.
+ *
+ * Christmas Day, Boxing Day, a private hire, a day the kitchen shuts. Without
+ * these the only way to open late on Christmas was to edit the Friday row,
+ * which also moved every other Friday and relied on somebody remembering to
+ * put it back the next morning.
+ *
+ * Per branch, per date, per fulfilment, because none of the three move
+ * together: Balham may open at 15:00 while Battersea stays shut, and the
+ * counter may serve on a day no driver goes out.
+ */
+export type DateOverride = {
+  /** "2026-12-25" — a London calendar date, not an instant. */
+  dateISO: string;
+  fulfilment: Fulfilment;
+  /** "15:00" — wall-clock, London. Ignored when `isOpen` is false. */
+  opensAt: string;
+  closesAt: string;
+  /** False closes the branch for this date entirely. */
+  isOpen: boolean;
+};
+
+/** The London calendar date of an instant, as "yyyy-mm-dd". */
+export function londonDateOf(at: Date): string {
+  const t = londonTime(at);
+  return `${t.year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}`;
+}
+
+/**
+ * The rules in force for one London date: its override if it has one, else its
+ * weekday row.
+ *
+ * An override wins outright rather than merging field by field. Half an
+ * override — a new opening time against the weekday's closing time — is a
+ * guess about what somebody meant, and the day it guesses wrong is a day the
+ * kitchen is still taking orders after everyone has gone home.
+ */
+function rulesForDate(
+  hours: DayHours[],
+  overrides: DateOverride[],
+  dateISO: string,
+  weekday: number,
+  fulfilment: Fulfilment,
+): DayHours | null {
+  const o = overrides.find((x) => x.dateISO === dateISO && x.fulfilment === fulfilment);
+  if (o) return o.isOpen ? { fulfilment, weekday, opensAt: o.opensAt, closesAt: o.closesAt, isOpen: true } : null;
+  const day = hours.find((h) => h.weekday === weekday && h.fulfilment === fulfilment);
+  return day && day.isOpen ? day : null;
+}
+
 const ZONE = "Europe/London";
 
 const PARTS = new Intl.DateTimeFormat("en-GB", {
@@ -110,16 +161,24 @@ export function londonInstant(year: number, month: number, day: number, mins: nu
 }
 
 /** The hours for the day `at` falls on, or null when the branch is shut. */
-export function hoursFor(hours: DayHours[], at: Date, fulfilment: Fulfilment): DayHours | null {
+export function hoursFor(
+  hours: DayHours[],
+  at: Date,
+  fulfilment: Fulfilment,
+  overrides: DateOverride[] = [],
+): DayHours | null {
   const { weekday } = londonTime(at);
-  const day = hours.find((h) => h.weekday === weekday && h.fulfilment === fulfilment);
-  if (!day || !day.isOpen) return null;
-  return day;
+  return rulesForDate(hours, overrides, londonDateOf(at), weekday, fulfilment);
 }
 
 /** Is the branch taking orders right now? */
-export function isOpenAt(hours: DayHours[], at: Date, fulfilment: Fulfilment): boolean {
-  const day = hoursFor(hours, at, fulfilment);
+export function isOpenAt(
+  hours: DayHours[],
+  at: Date,
+  fulfilment: Fulfilment,
+  overrides: DateOverride[] = [],
+): boolean {
+  const day = hoursFor(hours, at, fulfilment, overrides);
   if (!day) return false;
   const open = minutesOfDay(day.opensAt);
   const close = minutesOfDay(day.closesAt);
@@ -145,9 +204,10 @@ export function slotsForToday(
   now: Date,
   fulfilment: Fulfilment,
   opts: { leadMinutes: number; stepMinutes?: number },
+  overrides: DateOverride[] = [],
 ): Date[] {
   const step = Math.max(5, opts.stepMinutes ?? 15);
-  const day = hoursFor(hours, now, fulfilment);
+  const day = hoursFor(hours, now, fulfilment, overrides);
   if (!day) return [];
 
   const open = minutesOfDay(day.opensAt);
@@ -168,12 +228,20 @@ export function slotsForToday(
 }
 
 /** When the branch next opens, looking up to a week ahead. Null if never. */
-export function nextOpening(hours: DayHours[], from: Date, fulfilment: Fulfilment): Date | null {
+export function nextOpening(
+  hours: DayHours[],
+  from: Date,
+  fulfilment: Fulfilment,
+  overrides: DateOverride[] = [],
+): Date | null {
   const t = londonTime(from);
   for (let i = 0; i < 8; i++) {
-    const weekday = (t.weekday + i) % 7;
-    const day = hours.find((h) => h.weekday === weekday && h.fulfilment === fulfilment);
-    if (!day || !day.isOpen) continue;
+    // Each day is resolved from its own calendar date rather than by counting
+    // weekdays forward, so a date override is found on the day it names.
+    const onDay = londonTime(new Date(from.getTime() + i * 86_400_000));
+    const dateISO = `${onDay.year}-${String(onDay.month).padStart(2, "0")}-${String(onDay.day).padStart(2, "0")}`;
+    const day = rulesForDate(hours, overrides, dateISO, onDay.weekday, fulfilment);
+    if (!day) continue;
     const open = minutesOfDay(day.opensAt);
     const close = minutesOfDay(day.closesAt);
     if (open == null || close == null) continue;
@@ -181,8 +249,6 @@ export function nextOpening(hours: DayHours[], from: Date, fulfilment: Fulfilmen
     if (i === 0 && t.minutesOfDay >= close) continue;
     const mins = i === 0 ? Math.max(open, t.minutesOfDay) : open;
     if (i === 0 && t.minutesOfDay >= open) return from; // already open
-    const d = new Date(from.getTime() + i * 86_400_000);
-    const onDay = londonTime(d);
     return londonInstant(onDay.year, onDay.month, onDay.day, mins);
   }
   return null;
@@ -198,16 +264,33 @@ export function isValidSlot(
   slot: Date,
   fulfilment: Fulfilment,
   opts: { leadMinutes: number; stepMinutes?: number },
+  overrides: DateOverride[] = [],
 ): boolean {
-  return slotsForToday(hours, now, fulfilment, opts).some((s) => s.getTime() === slot.getTime());
+  return slotsForToday(hours, now, fulfilment, opts, overrides).some((s) => s.getTime() === slot.getTime());
 }
 
 /** How a closed branch reads to a customer. */
-export function closedMessage(hours: DayHours[], now: Date, fulfilment: Fulfilment): string {
-  const next = nextOpening(hours, now, fulfilment);
+export function closedMessage(
+  hours: DayHours[],
+  now: Date,
+  fulfilment: Fulfilment,
+  overrides: DateOverride[] = [],
+): string {
+  const next = nextOpening(hours, now, fulfilment, overrides);
   if (!next) return "We're not taking online orders at the moment.";
   const t = londonTime(next);
   const nowT = londonTime(now);
-  const when = t.day === nowT.day && t.month === nowT.month ? "today" : "tomorrow";
+  // A branch shut for Christmas and Boxing Day reopens in three days, and
+  // "tomorrow" would be a plain lie. Overrides make multi-day closures real,
+  // so anything past tomorrow is named by its weekday.
+  const dayDiff = Math.round(
+    (Date.UTC(t.year, t.month - 1, t.day) - Date.UTC(nowT.year, nowT.month - 1, nowT.day)) / 86_400_000,
+  );
+  const when =
+    dayDiff === 0
+      ? "today"
+      : dayDiff === 1
+        ? "tomorrow"
+        : new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, weekday: "long" }).format(next);
   return `We're closed just now — ordering opens ${when} at ${hhmm(t.minutesOfDay)}.`;
 }
