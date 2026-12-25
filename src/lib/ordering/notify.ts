@@ -38,7 +38,7 @@ export async function enqueueOrderEmail(
   const { data } = await supabase
     .from("orders")
     .select(
-      "code, fulfilment, status, total_pence, prep_time_min, contact_name, contact_email, contact_phone, notes, track_token, delivery_address, order_items(name, qty), payments(method), locations(name)",
+      "code, fulfilment, status, total_pence, prep_time_min, contact_name, contact_email, contact_phone, notes, track_token, delivery_address, placed_at, scheduled_for, order_items(name, qty), payments(method), locations(name)",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -69,6 +69,10 @@ export async function enqueueOrderEmail(
     // Status 'paid' means 'placed', not 'money received'. Without this every
     // message about a cash order read as though it had already been paid for.
     isCash: payRows(data.payments).some((r) => r.method === "cash"),
+    // Both times, for the staff alert. Only that template prints them; the
+    // customer's own emails are unchanged.
+    placedLabel: stamp((data.placed_at as string | null) ?? null),
+    scheduledLabel: stamp((data.scheduled_for as string | null) ?? null),
     ...extra,
   };
 
@@ -86,4 +90,25 @@ function addressLine(a: Record<string, string> | null): string | undefined {
   if (!a) return undefined;
   const parts = [a.line1, a.line2, a.city, a.postcode].filter((v) => v && v.trim());
   return parts.length ? parts.join(", ") : undefined;
+}
+
+/**
+ * A timestamp as the kitchen reads it: London, day and time, no year.
+ *
+ * London rather than UTC because the server runs in UTC and the kitchen does
+ * not — a 15:00 slot in June would otherwise print as 14:00 on the alert.
+ */
+function stamp(iso: string | null): string | undefined {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return undefined;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
 }

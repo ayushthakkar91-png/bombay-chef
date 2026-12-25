@@ -42,6 +42,18 @@ export type ReservationEmailPayload = {
    * over has to know to collect.
    */
   isCash?: boolean;
+  /**
+   * When the order was placed, and the slot it is wanted for — staff only.
+   *
+   * The two come apart badly on a day like Christmas, when the kitchen opens
+   * at noon and no driver goes out before three: an order can arrive hours
+   * before it is wanted. Without both times on the alert, "new order" reads
+   * as "cook it now".
+   *
+   * `scheduledLabel` is absent on an ASAP order, which is most of them.
+   */
+  placedLabel?: string;
+  scheduledLabel?: string;
   itemsSummary?: string;
   trackUrl?: string;
   statusLabel?: string;
@@ -401,10 +413,26 @@ function renderInner(
       const leadText = p.isCash
         ? `New order — CASH on ${p.fulfilment === "delivery" ? "delivery" : "collection"}. Collect ${p.totalLabel ?? "the total"}.`
         : "New paid order.";
+
+      // An order placed hours before its slot is the normal case on a day
+      // with a late opening, and "new order" alone reads as "cook it now".
+      // The slot leads, because it is the one that decides when to start.
+      const wanted = p.scheduledLabel ? `Wanted for <strong>${p.scheduledLabel}</strong>` : "Wanted <strong>as soon as possible</strong>";
+      const wantedText = p.scheduledLabel ? `Wanted for: ${p.scheduledLabel}` : "Wanted: as soon as possible";
+      const times = `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:16px 0;">
+    <tr><td style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${GOLD};padding:6px 0;width:120px;">Wanted</td><td style="font-size:16px;padding:6px 0;">${p.scheduledLabel ?? "As soon as possible"}</td></tr>
+    ${p.placedLabel ? `<tr><td style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${GOLD};padding:6px 0;width:120px;">Placed</td><td style="font-size:16px;padding:6px 0;">${p.placedLabel}</td></tr>` : ""}
+  </table>`;
+
       return {
-        subject: `${p.isCash ? "CASH " : ""}New ${p.fulfilment ?? ""} order ${p.code ?? ""}${p.locationName ? ` — ${p.locationName}` : ""}`,
-        html: shell("New order", `<p style="font-size:16px;line-height:1.7;">${lead}</p>${orderRows(p)}<p style="font-family:Arial,sans-serif;font-size:12px;color:${MUTED};">${p.guestName ?? ""}</p>`),
-        text: `${leadText}\n\n${orderText(p)}\n${p.guestName ?? ""}`,
+        // The slot goes in the subject too: a scheduled order read on a phone
+        // mid-service is judged from the subject line alone.
+        subject: `${p.isCash ? "CASH " : ""}New ${p.fulfilment ?? ""} order ${p.code ?? ""}${p.scheduledLabel ? ` — for ${p.scheduledLabel}` : ""}${p.locationName ? ` — ${p.locationName}` : ""}`,
+        html: shell(
+          "New order",
+          `<p style="font-size:16px;line-height:1.7;">${lead} ${wanted}.</p>${times}${orderRows(p)}<p style="font-family:Arial,sans-serif;font-size:12px;color:${MUTED};">${p.guestName ?? ""}</p>`,
+        ),
+        text: `${leadText}\n${wantedText}${p.placedLabel ? `\nPlaced: ${p.placedLabel}` : ""}\n\n${orderText(p)}\n${p.guestName ?? ""}`,
       };
     }
 
