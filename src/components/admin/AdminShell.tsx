@@ -50,6 +50,7 @@ import {
 import { logout } from "@/app/admin/_actions/auth";
 import { isAdminPathEnabled } from "@/lib/admin/enabled-sections";
 import { ROLE_LABEL, type Role } from "@/lib/auth/roles";
+import { capabilityForPath, holdsCapability, type Capability } from "@/lib/auth/capabilities";
 import { flags } from "@/lib/flags";
 import { Badge, cx } from "./primitives";
 import { useSidebarCollapsed } from "./useSidebarCollapsed";
@@ -182,6 +183,7 @@ export function AdminShell({
   orgRank,
   topRole,
   locations = [],
+  capabilities = [],
 }: {
   children: React.ReactNode;
   user: { name: string | null; email: string | null };
@@ -190,6 +192,8 @@ export function AdminShell({
   orgRank: number;
   topRole: Role;
   locations?: { id: string; slug: string; name: string; reservationsEnabled?: boolean }[];
+  /** Sections this login is ticked for. Empty means unrestricted — see capabilities.ts. */
+  capabilities?: Capability[];
 }) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -202,11 +206,17 @@ export function AdminShell({
     <nav className={cx("flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto py-4", compact ? "px-2" : "px-3")}>
       {NAV.map((group, gi) => {
         const anyReservations = locations.length === 0 || locations.some((l) => l.reservationsEnabled !== false);
-        const items = group.items.filter((i) =>
-          (i.orgWide ? orgRank : rank) >= i.minRank &&
-          (!i.needsReservations || anyReservations) &&
-          (i.href !== "/platform" || flags.platform) &&
-          isAdminPathEnabled(i.href));
+        const items = group.items.filter((i) => {
+          // The section this link belongs to, if it belongs to one. A link
+          // with no capability (the dashboard, daily service) is kept: a
+          // login that can open nothing has nowhere to land.
+          const cap = capabilityForPath(i.href);
+          return (i.orgWide ? orgRank : rank) >= i.minRank &&
+            (cap === null || holdsCapability(capabilities, cap)) &&
+            (!i.needsReservations || anyReservations) &&
+            (i.href !== "/platform" || flags.platform) &&
+            isAdminPathEnabled(i.href);
+        });
         if (items.length === 0) return null;
         return (
           <div key={gi} className="flex flex-col gap-1">

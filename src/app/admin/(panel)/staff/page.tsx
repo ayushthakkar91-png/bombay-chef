@@ -16,7 +16,7 @@ export default async function StaffPage() {
   return (
     <>
       <PageHeader title="Staff" description="Accounts, roles and location access." />
-      <StaffManager staff={staff} locations={locations} canDeactivate={can(ctx, "restaurant_manager")} />
+      <StaffManager staff={staff} locations={locations} canDeactivate={can(ctx, "restaurant_manager")} canSetAccess={can(ctx, "super_admin")} />
     </>
   );
 }

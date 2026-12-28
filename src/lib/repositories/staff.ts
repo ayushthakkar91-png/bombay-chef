@@ -2,11 +2,20 @@ import "server-only";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
 import type { Role } from "@/lib/auth/roles";
+import { type Capability, isCapability } from "@/lib/auth/capabilities";
 
 /* ---- Staff directory (service client; gated at the page) -------------- */
 
 export type StaffGrantView = { role: Role; locationId: string | null; locationName: string };
-export type StaffMember = { id: string; name: string | null; email: string | null; phone: string | null; grants: StaffGrantView[] };
+export type StaffMember = {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  grants: StaffGrantView[];
+  /** Sections ticked for this login. Empty = unrestricted, see capabilities.ts. */
+  capabilities: Capability[];
+};
 
 async function locationNames(supabase: NonNullable<ReturnType<typeof getServiceClient>>): Promise<Map<string, string>> {
   const m = new Map<string, string>();
@@ -23,11 +32,22 @@ export async function listStaff(): Promise<StaffMember[]> {
   const ids = [...new Set((roleRows ?? []).map((r) => r.profile_id as string))];
   if (ids.length === 0) return [];
 
-  const [{ data: profiles }, { data: users }, locs] = await Promise.all([
+  const [{ data: profiles }, { data: users }, locs, { data: permRows }] = await Promise.all([
     supabase.from("profiles").select("id, full_name, phone").in("id", ids),
     supabase.auth.admin.listUsers({ perPage: 1000 }),
     locationNames(supabase),
+    supabase.from("staff_permissions").select("profile_id, capability").in("profile_id", ids),
   ]);
+
+  const capsById = new Map<string, Capability[]>();
+  for (const r of permRows ?? []) {
+    const cap = String(r.capability);
+    // An unknown string is dropped rather than shown as a tick nobody can
+    // find: a section renamed in code leaves rows behind it.
+    if (!isCapability(cap)) continue;
+    const id = r.profile_id as string;
+    capsById.set(id, [...(capsById.get(id) ?? []), cap]);
+  }
   const emails = new Map<string, string>();
   for (const u of users?.users ?? []) if (u.email) emails.set(u.id, u.email);
   const profMap = new Map((profiles ?? []).map((p) => [p.id as string, p]));
@@ -37,6 +57,7 @@ export async function listStaff(): Promise<StaffMember[]> {
     name: (profMap.get(id)?.full_name as string | null) ?? null,
     email: emails.get(id) ?? null,
     phone: (profMap.get(id)?.phone as string | null) ?? null,
+    capabilities: capsById.get(id) ?? [],
     grants: (roleRows ?? [])
       .filter((r) => r.profile_id === id)
       .map((r) => ({ role: r.role as Role, locationId: (r.location_id as string | null) ?? null, locationName: r.location_id ? (locs.get(r.location_id as string) ?? "—") : "All locations" })),

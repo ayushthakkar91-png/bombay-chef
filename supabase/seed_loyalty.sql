@@ -6,7 +6,7 @@
 insert into rewards (name, kind, points_cost, value_pence, min_tier, is_active)
 select v.name, v.kind, v.points_cost, v.value_pence, v.min_tier, true
 from (values
-  -- 1 point = 10p. £5 off is 50 points; £10 off is 100.
+  -- 1 point = 10p. £5 off is 50 points; £                                                                                                                                                                                                                                                      10 off is 100.
   ('£5 off your order',  'amount_off',    50,   500::int,  'bronze'),
   ('£10 off your order', 'amount_off',    100,  1000::int, 'bronze'),
   ('Free delivery',      'free_delivery', 30,   null::int, 'bronze')

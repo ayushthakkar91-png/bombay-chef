@@ -10,6 +10,7 @@ import {
   roleAtLeast,
   topRank,
 } from "./roles";
+import { type Capability, holdsCapability, isCapability } from "./capabilities";
 
 /**
  * Data Access Layer for admin auth (Next.js auth guide pattern). Centralises the
@@ -24,6 +25,14 @@ export type StaffContext = {
   grants: StaffGrant[];
   /** Highest rank held, for coarse UI gating. */
   rank: number;
+  /**
+   * The sections this login has been ticked for.
+   *
+   * Empty means nobody has ever restricted this account, which keeps the
+   * access its role always gave — see holdsCapability(). It does NOT mean
+   * "no access".
+   */
+  capabilities: Capability[];
 };
 
 /**
@@ -45,9 +54,13 @@ export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
   // asking for it spent a whole round trip on nothing. Every one of these
   // leaves the building, and an admin page already makes several in a row
   // before it can render.
-  const [{ data: roleRows }, { data: profile }] = await Promise.all([
+  const [{ data: roleRows }, { data: profile }, { data: permRows }] = await Promise.all([
     supabase.from("staff_roles").select("role, location_id").eq("profile_id", user.id),
     supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+    // Own permissions, which RLS allows this session to read. Fetched beside
+    // the roles rather than after them: every admin page needs both before it
+    // can decide what to render, and a second round trip buys nothing.
+    supabase.from("staff_permissions").select("capability").eq("profile_id", user.id),
   ]);
 
   if (!roleRows || roleRows.length === 0) return null; // authenticated, not staff
@@ -57,12 +70,20 @@ export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
     locationId: (r.location_id as string | null) ?? null,
   }));
 
+  // An unknown string in the column is dropped rather than trusted. A section
+  // renamed in code would otherwise leave a row matching nothing, and a login
+  // whose every row is stale would read as "restricted to nothing".
+  const capabilities = (permRows ?? [])
+    .map((r) => String(r.capability))
+    .filter(isCapability);
+
   return {
     userId: user.id,
     email: user.email ?? null,
     fullName: profile?.full_name ?? null,
     grants,
     rank: topRank(grants),
+    capabilities,
   };
 });
 
@@ -97,4 +118,47 @@ export function can(
   locationId?: string | null,
 ): boolean {
   return roleAtLeast(ctx.grants, min, locationId);
+}
+
+/**
+ * Does this login hold `capability`? Non-redirecting, for conditional UI.
+ *
+ * Separate from can(), which asks about rank. Both have to pass: a tick does
+ * not grant seniority and seniority does not survive an untick.
+ */
+export function hasCapability(ctx: StaffContext, capability: Capability): boolean {
+  return holdsCapability(ctx.capabilities, capability);
+}
+
+/**
+ * Require a section, on top of whatever rank the page already demanded.
+ *
+ * Called in the page AND in the Server Actions behind it. Hiding a link is
+ * not a permission check — the refund button was hidden for a week while the
+ * action behind it stayed open to anyone who could craft the request.
+ */
+export async function requireCapability(capability: Capability): Promise<StaffContext> {
+  const ctx = await requireStaff();
+  if (!holdsCapability(ctx.capabilities, capability)) {
+    redirect("/admin?denied=1");
+  }
+  return ctx;
+}
+
+/**
+ * Both checks at once: senior enough, and ticked for the section.
+ *
+ * The common case in a page, where forgetting either half is the bug this
+ * whole feature is meant to prevent.
+ */
+export async function requireAccess(
+  min: Role,
+  capability: Capability,
+  locationId?: string | null,
+): Promise<StaffContext> {
+  const ctx = await requireRole(min, locationId);
+  if (!holdsCapability(ctx.capabilities, capability)) {
+    redirect("/admin?denied=1");
+  }
+  return ctx;
 }

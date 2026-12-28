@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getServiceClient } from "@/lib/supabase/clients";
 import { requireStaff, requireRole } from "@/lib/auth/dal";
 import { ROLES, canGrantRole, rankAt, ROLE_RANK, type Role } from "@/lib/auth/roles";
+import { isCapability } from "@/lib/auth/capabilities";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
 
 import { EMAIL_RE } from "@/lib/patterns";
@@ -121,4 +122,66 @@ export async function deactivateStaff(_p: ActionState, form: FormData): Promise<
   await audit("staff.deactivate", profileId, null, { removed: (targetRoles ?? []).length });
   revalidatePath("/admin/staff");
   return ok("Staff access removed.");
+}
+
+/**
+ * Set which sections of the panel a staff login may open.
+ *
+ * Super admin only. A restaurant manager must not be able to hand out access
+ * to sections, because the first thing anyone would hand out is their own.
+ *
+ * Three guards, each for a way this could be turned against the business:
+ *
+ *   1. Nobody edits their own ticks. Otherwise the restriction lasts exactly
+ *      as long as it takes the restricted person to untick it.
+ *   2. Nobody edits a super admin's. There is no level above to put it back.
+ *   3. Every tick must be a known capability, so a crafted form cannot write
+ *      a row that no screen will ever show.
+ *
+ * An empty set means unrestricted, which is what an account with no rows has
+ * always meant — so clearing the ticks hands the full role back rather than
+ * locking somebody out of everything.
+ */
+export async function saveCapabilities(_p: ActionState, form: FormData): Promise<ActionState> {
+  const ctx = await requireRole("super_admin");
+
+  const profileId = str(form, "profileId");
+  if (!profileId) return fail("Which staff member?");
+  if (profileId === ctx.userId) return fail("You can't change your own access. Ask another super admin.");
+
+  const service = getServiceClient();
+  if (!service) return fail("Unavailable.");
+
+  const { data: theirRoles } = await service.from("staff_roles").select("role").eq("profile_id", profileId);
+  if ((theirRoles ?? []).some((r) => r.role === "super_admin")) {
+    return fail("A super admin always has every section. Lower their role first.");
+  }
+
+  const picked = form.getAll("capability").map(String).filter(isCapability);
+  // getAll() returns what the browser sent. An unknown value means the form
+  // and this list have drifted, and writing it would store a row no screen
+  // can show — so it is dropped rather than saved.
+  const unknown = form.getAll("capability").length - picked.length;
+  if (unknown > 0) return fail("That form is out of date — reload the page and try again.");
+
+  // Replace rather than merge: the ticks on screen ARE the answer, and a
+  // merge would make unticking impossible.
+  const { error: delErr } = await service.from("staff_permissions").delete().eq("profile_id", profileId);
+  if (delErr) return fail(`Couldn't save: ${delErr.message}`);
+
+  if (picked.length > 0) {
+    const { error } = await service.from("staff_permissions").insert(
+      picked.map((capability) => ({ profile_id: profileId, capability, granted_by: ctx.userId })),
+    );
+    if (error) return fail(`Couldn't save: ${error.message}`);
+  }
+
+  await audit("staff.capabilities", profileId, null, { capabilities: picked });
+  revalidatePath("/admin/staff");
+  revalidatePath("/admin", "layout");
+  return ok(
+    picked.length === 0
+      ? "Access cleared — they now see everything their role allows."
+      : `Access saved — ${picked.length} section${picked.length === 1 ? "" : "s"}.`,
+  );
 }

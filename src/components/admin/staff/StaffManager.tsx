@@ -5,8 +5,9 @@ import { Plus, UserCog, X } from "lucide-react";
 
 import type { StaffMember } from "@/lib/repositories/staff";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/auth/roles";
+import { CAPABILITIES, CAPABILITY_HINT, CAPABILITY_LABEL } from "@/lib/auth/capabilities";
 import { IDLE } from "@/lib/admin/validation";
-import { createStaff, grantRole, revokeRole, deactivateStaff } from "@/app/admin/_actions/staff";
+import { createStaff, grantRole, revokeRole, deactivateStaff, saveCapabilities } from "@/app/admin/_actions/staff";
 import { Modal } from "@/components/admin/Modal";
 import { useActionResult } from "@/components/admin/useActionResult";
 import { Badge, Banner, Button, Field, Select, SubmitButton, TextInput } from "@/components/admin/primitives";
@@ -14,7 +15,7 @@ import { Td, Th } from "@/components/admin/ui";
 
 type Loc = { id: string; name: string };
 
-export function StaffManager({ staff, locations, canDeactivate }: { staff: StaffMember[]; locations: Loc[]; canDeactivate: boolean }) {
+export function StaffManager({ staff, locations, canDeactivate, canSetAccess }: { staff: StaffMember[]; locations: Loc[]; canDeactivate: boolean; canSetAccess: boolean }) {
   const [addOpen, setAddOpen] = useState(false);
   const [managing, setManaging] = useState<StaffMember | null>(null);
 
@@ -35,6 +36,12 @@ export function StaffManager({ staff, locations, canDeactivate }: { staff: Staff
                 <Td>
                   <div className="flex flex-wrap gap-1.5">
                     {s.grants.map((g, i) => <Badge key={i} tone="accent">{ROLE_LABEL[g.role]} · {g.locationName}</Badge>)}
+                    {/* A role alone no longer says what somebody can open, so
+                        a restricted login has to say so where the roles are
+                        read — otherwise the row looks like full access. */}
+                    {s.capabilities.length > 0 && (
+                      <Badge tone="off">{s.capabilities.length} section{s.capabilities.length === 1 ? "" : "s"} only</Badge>
+                    )}
                   </div>
                 </Td>
                 <Td className="text-right"><Button variant="ghost" onClick={() => setManaging(s)}><UserCog className="h-4 w-4" /></Button></Td>
@@ -48,7 +55,7 @@ export function StaffManager({ staff, locations, canDeactivate }: { staff: Staff
         <AddStaffForm locations={locations} onDone={() => setAddOpen(false)} />
       </Modal>
       <Modal open={managing !== null} onClose={() => setManaging(null)} title={managing ? `Manage ${managing.name ?? managing.email}` : "Manage"}>
-        {managing && <ManageStaff key={managing.id} member={managing} locations={locations} canDeactivate={canDeactivate} onDone={() => setManaging(null)} />}
+        {managing && <ManageStaff key={managing.id} member={managing} locations={locations} canDeactivate={canDeactivate} canSetAccess={canSetAccess} onDone={() => setManaging(null)} />}
       </Modal>
     </>
   );
@@ -89,7 +96,7 @@ function AddStaffForm({ locations, onDone }: { locations: Loc[]; onDone: () => v
   );
 }
 
-function ManageStaff({ member, locations, canDeactivate, onDone }: { member: StaffMember; locations: Loc[]; canDeactivate: boolean; onDone: () => void }) {
+function ManageStaff({ member, locations, canDeactivate, canSetAccess, onDone }: { member: StaffMember; locations: Loc[]; canDeactivate: boolean; canSetAccess: boolean; onDone: () => void }) {
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -106,6 +113,8 @@ function ManageStaff({ member, locations, canDeactivate, onDone }: { member: Sta
       </div>
 
       <GrantForm profileId={member.id} locations={locations} />
+
+      {canSetAccess && <AccessForm member={member} />}
 
       {canDeactivate && (
         <div className="border-t border-sand pt-4">
@@ -150,6 +159,75 @@ function DeactivateButton({ profileId, onDone }: { profileId: string; onDone: ()
     <form action={action} onSubmit={(e) => { if (!window.confirm("Remove ALL access for this staff member?")) e.preventDefault(); }}>
       <input type="hidden" name="profileId" value={profileId} />
       <SubmitButton variant="danger">Deactivate (remove all access)</SubmitButton>
+    </form>
+  );
+}
+
+/**
+ * Which sections of the panel this login may open.
+ *
+ * Nothing ticked means no restriction — the wording says so out loud, because
+ * an empty set of boxes reads as "no access" and somebody would otherwise tick
+ * every box to achieve what leaving them all clear already does.
+ *
+ * Super admins are not editable here: there is no level above them to undo a
+ * mistake. The server refuses it too; this only saves the round trip.
+ */
+function AccessForm({ member }: { member: StaffMember }) {
+  const [state, action] = useActionState(saveCapabilities, IDLE);
+  useActionResult(state);
+
+  const isSuperAdmin = member.grants.some((g) => g.role === "super_admin");
+  const restricted = member.capabilities.length > 0;
+
+  if (isSuperAdmin) {
+    return (
+      <div className="border-t border-sand pt-4">
+        <p className="mb-1 text-sm font-medium text-text">Section access</p>
+        <p className="text-sm text-body">A super admin always has every section. Lower their role to restrict them.</p>
+      </div>
+    );
+  }
+
+  return (
+    <form action={action} className="border-t border-sand pt-4">
+      <input type="hidden" name="profileId" value={member.id} />
+
+      <p className="mb-1 text-sm font-medium text-text">Section access</p>
+      <p className="mb-3 text-xs text-body">
+        {restricted
+          ? "Only the ticked sections are visible to them. Untick everything to give back whatever their role allows."
+          : "Nothing ticked — they currently see everything their role allows. Tick some to restrict them to those sections."}
+      </p>
+
+      <Banner state={state} />
+
+      <div className="mt-3 flex flex-col gap-2">
+        {CAPABILITIES.map((c) => (
+          <label key={c} className="flex items-start gap-2 rounded-md border border-sand px-3 py-2 hover:bg-bg/30">
+            <input
+              type="checkbox"
+              name="capability"
+              value={c}
+              defaultChecked={member.capabilities.includes(c)}
+              className="mt-0.5"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm text-text">{CAPABILITY_LABEL[c]}</span>
+              <span className="block text-xs text-body">{CAPABILITY_HINT[c]}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      <p className="mt-3 text-xs text-body">
+        Access never adds to a role — someone who isn&rsquo;t senior enough for a section still can&rsquo;t open it after
+        ticking. They may need to sign out and back in for the menu to change.
+      </p>
+
+      <div className="mt-3 flex justify-end">
+        <SubmitButton>Save access</SubmitButton>
+      </div>
     </form>
   );
 }

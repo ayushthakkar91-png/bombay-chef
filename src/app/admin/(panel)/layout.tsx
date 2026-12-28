@@ -33,7 +33,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   const orgRank = rankAt(ctx.grants, null);
 
   return (
-    <AdminShell user={{ name: ctx.fullName, email: ctx.email }} rank={ctx.rank} orgRank={orgRank} topRole={topRole} locations={locations}>
+    <AdminShell user={{ name: ctx.fullName, email: ctx.email }} rank={ctx.rank} orgRank={orgRank} topRole={topRole} locations={locations} capabilities={ctx.capabilities}>
       {children}
     </AdminShell>
   );
