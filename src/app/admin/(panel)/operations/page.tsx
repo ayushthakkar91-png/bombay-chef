@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChefHat, CalendarDays, ClipboardList, ArrowRight } from "lucide-react";
 
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, hasCapability } from "@/lib/auth/dal";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { getOpsSummary, listShifts } from "@/lib/repositories/staff";
@@ -39,7 +39,9 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <Stat label="Orders" value={summary.orders} />
-        <Stat label="Revenue" value={gbp(summary.revenuePence)} />
+        {/* Daily service is a page everybody keeps, so the takings on it have
+            to follow the Reports tick by hand. */}
+        {hasCapability(ctx, "reports") && <Stat label="Revenue" value={gbp(summary.revenuePence)} />}
         <Stat label="Bookings" value={summary.reservations} />
         <Stat label="Covers" value={summary.covers} />
         <Stat label="On shift" value={summary.onShift} />

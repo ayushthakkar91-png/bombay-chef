@@ -1,6 +1,6 @@
 import { AlertTriangle, ShoppingBag, CalendarDays, Gift, Award } from "lucide-react";
 
-import { getStaffContext } from "@/lib/auth/dal";
+import { getStaffContext, hasCapability } from "@/lib/auth/dal";
 import { getDashboardData, getBranchBreakdown } from "@/lib/repositories/dashboard";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
@@ -22,6 +22,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // The header's branch switcher writes ?loc=. These figures used to ignore
   // it, so "Today's revenue" under the word "Battersea" was both branches
   // added together.
+  // The dashboard is the one page everybody keeps, so that a restricted login
+  // has somewhere to land. That makes it the one page where the takings have
+  // to be hidden by hand: without this, withholding Reports from somebody
+  // still showed them today's revenue and a 30-day chart the moment they
+  // signed in.
+  const showMoney = ctx ? hasCapability(ctx, "reports") : false;
+
   const scope = ctx ? scopedLocationIds(ctx) : null;
   const scoped = ctx ? filterScoped(await listLocations(false), scope) : [];
   // A login limited to certain branches never sees the whole business: with
@@ -91,17 +98,21 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <h2 className="text-sm font-semibold text-text">Today</h2>
         </div>
         <div className="grid gap-6 p-5 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr] lg:gap-0 lg:divide-x lg:divide-sand">
-          <div className="lg:pr-6">
-            <Figure label="Revenue" value={gbp(data.todayRevenuePence)} size="hero">
-              <Delta current={data.todayRevenuePence} previous={data.yesterdayRevenuePence} period="yesterday" />
-            </Figure>
-          </div>
+          {showMoney && (
+            <div className="lg:pr-6">
+              <Figure label="Revenue" value={gbp(data.todayRevenuePence)} size="hero">
+                <Delta current={data.todayRevenuePence} previous={data.yesterdayRevenuePence} period="yesterday" />
+              </Figure>
+            </div>
+          )}
           <div className="lg:px-6">
             <Figure
               label="Orders"
               value={data.todayOrders}
               size="lg"
-              sub={data.todayOrders > 0 ? `${gbp2(Math.round(data.todayRevenuePence / data.todayOrders))} average` : "none yet"}
+              // How many is service; what they came to is the takings. The
+              // average is the takings divided by the count, so it goes too.
+              sub={showMoney && data.todayOrders > 0 ? `${gbp2(Math.round(data.todayRevenuePence / data.todayOrders))} average` : undefined}
             />
           </div>
           <div className="lg:px-6">
@@ -119,17 +130,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       </section>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
-        <Panel
-          title="Revenue · last 30 days"
-          actions={
-            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
-              <span className="font-semibold tabular-nums text-text">{gbp(data.monthRevenuePence)}</span>
-              <Delta current={data.last7Pence} previous={data.prev7Pence} period="prev 7 days" />
-            </div>
-          }
-        >
-          <RevenueChart data={data.revenueByDay} height={220} />
-        </Panel>
+        {showMoney && (
+          <Panel
+            title="Revenue · last 30 days"
+            actions={
+              <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
+                <span className="font-semibold tabular-nums text-text">{gbp(data.monthRevenuePence)}</span>
+                <Delta current={data.last7Pence} previous={data.prev7Pence} period="prev 7 days" />
+              </div>
+            }
+          >
+            <RevenueChart data={data.revenueByDay} height={220} />
+          </Panel>
+        )}
 
         <Panel title="Recent activity">
           {data.activity.length === 0 ? (
@@ -166,7 +179,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </Panel>
       </div>
 
-      {multiBranch && (
+      {multiBranch && showMoney && (
         <div className="mt-6">
           <Panel title="Branch breakdown" description="Last 30 days. Not affected by the branch switcher.">
             <BranchBreakdown rows={breakdown} />
@@ -179,10 +192,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       <div className="mt-8">
         <FigureStrip
           items={[
-            <Figure key="aov" label="Average order" value={gbp2(data.avgOrderPence)} sub={`${data.monthOrders.toLocaleString("en-GB")} orders · 30 days`} />,
+            // Money, so it follows the Reports tick like the rest.
+            ...(showMoney
+              ? [<Figure key="aov" label="Average order" value={gbp2(data.avgOrderPence)} sub={`${data.monthOrders.toLocaleString("en-GB")} orders · 30 days`} />]
+              : []),
             <Figure key="ret" label="Returning customers" value={data.returningCustomers.toLocaleString("en-GB")} sub="2 or more orders" />,
             <Figure key="loy" label="Loyalty members" value={data.loyaltyMembers.toLocaleString("en-GB")} sub="opted in" />,
-            <Figure key="gc" label="Gift cards sold" value={gbp(data.giftCardSalesPence)} sub="all time" />,
+            ...(showMoney
+              ? [<Figure key="gc" label="Gift cards sold" value={gbp(data.giftCardSalesPence)} sub="all time" />]
+              : []),
           ]}
         />
       </div>
