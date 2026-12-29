@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getServiceClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { minutesOfDay } from "@/lib/ordering/hours";
 import { type ActionState, fail, ok } from "@/lib/admin/validation";
 
@@ -29,6 +29,7 @@ function validDate(s: string): boolean {
  * Christmas to 4pm" should do.
  */
 export async function saveOrderingOverride(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("locations");
   await requireRole("restaurant_manager");
 
   const locationId = String(form.get("locationId") ?? "").trim();
@@ -98,6 +99,7 @@ export async function saveOrderingOverride(_prev: ActionState, form: FormData): 
  * shape of query.
  */
 export async function deleteOrderingOverride(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("locations");
   await requireRole("restaurant_manager");
 
   const locationId = String(form.get("locationId") ?? "").trim();

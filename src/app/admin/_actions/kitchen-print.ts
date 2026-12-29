@@ -1,6 +1,6 @@
 "use server";
 
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { getServiceClient } from "@/lib/supabase/clients";
 import { markPrinted } from "@/lib/pos/orders";
 import { LIVE_STATUSES } from "@/lib/ordering/constants";
@@ -42,6 +42,7 @@ type ModifierRow = { name?: string };
 
 /** Orders waiting for paper, oldest first — the order they should be cooked in. */
 export async function listPrintQueue(locationId: string): Promise<PrintTicket[]> {
+  await requireCapability("kitchen");
   await requireRole("staff", locationId);
 
   const supabase = getServiceClient();
@@ -106,6 +107,7 @@ export async function listPrintQueue(locationId: string): Promise<PrintTicket[]>
  * order is recoverable where a wrongly-marked one is not.
  */
 export async function markTicketPrinted(orderId: string, locationId: string): Promise<{ ok: boolean }> {
+  await requireCapability("kitchen");
   await requireRole("staff", locationId);
   return { ok: await markPrinted(orderId, locationId) };
 }

@@ -1,6 +1,6 @@
 "use server";
 
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { renderTemplate } from "@/lib/email/templates";
 
 /**
@@ -19,6 +19,7 @@ export async function renderCampaignPreview(input: {
   ctaUrl?: string;
   ctaLabel?: string;
 }): Promise<{ html: string }> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
 
   const { html } = renderTemplate("marketing_campaign", {

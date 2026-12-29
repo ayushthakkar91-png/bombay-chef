@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { getUserClient } from "@/lib/supabase/clients";
 import { listDeliveryTiers } from "@/lib/ordering/delivery-tiers";
 
@@ -23,6 +23,7 @@ const MAX_TIERS = 8;
  * other branch's charges each time one branch was saved.
  */
 export async function saveDeliveryTiers(locationId: string, tiers: TierInput[]): Promise<Result> {
+  await requireCapability("locations");
   await requireRole("restaurant_manager");
   if (!locationId) return { ok: false, error: "Missing branch." };
 

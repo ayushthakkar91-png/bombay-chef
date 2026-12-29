@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 
 import { getServiceClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { priceCart, type PriceResult } from "@/lib/ordering/pricing";
 import { checkDelivery } from "@/lib/ordering/delivery";
 import { confirmPaidOrder } from "@/lib/ordering/confirm";
@@ -52,6 +52,7 @@ export async function pricePhoneOrder(input: {
   lines: CartLineInput[];
   postcode?: string | null;
 }): Promise<PriceResult> {
+  await requireCapability("orders");
   await requireRole("staff", input.locationId);
   const fee = await deliveryFeeFor(input.locationSlug, input.fulfilment, input.postcode);
   if (fee.error) return { ok: false, error: fee.error };
@@ -68,6 +69,7 @@ export async function lookupPhoneCustomer(phone: string): Promise<{
   address: { line1: string; line2: string; city: string; postcode: string } | null;
   orders: number;
 } | null> {
+  await requireCapability("orders");
   await requireRole("staff");
   const digits = phone.replace(/\D/g, "");
   if (digits.length < 7) return null;
@@ -96,6 +98,7 @@ export async function lookupPhoneCustomer(phone: string): Promise<{
 }
 
 export async function placePhoneOrder(input: PhoneOrderInput): Promise<PhoneOrderResult> {
+  await requireCapability("orders");
   const ctx = await requireRole("staff", input.locationId);
   const supabase = getServiceClient();
   if (!supabase) return { ok: false, error: "Database not connected." };

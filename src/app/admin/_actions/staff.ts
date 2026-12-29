@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getServiceClient } from "@/lib/supabase/clients";
-import { requireStaff, requireRole } from "@/lib/auth/dal";
+import { requireStaff, requireRole, requireCapability } from "@/lib/auth/dal";
 import { ROLES, canGrantRole, rankAt, ROLE_RANK, type Role } from "@/lib/auth/roles";
 import { isCapability } from "@/lib/auth/capabilities";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
@@ -19,6 +19,7 @@ async function audit(action: string, entityId: string, locationId: string | null
 
 /** Create a new staff account (or promote an existing user) and grant a role. */
 export async function createStaff(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const ctx = await requireStaff();
   const name = str(form, "name");
   const email = str(form, "email").toLowerCase();
@@ -62,6 +63,7 @@ export async function createStaff(_p: ActionState, form: FormData): Promise<Acti
 }
 
 export async function grantRole(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const ctx = await requireStaff();
   const profileId = str(form, "profileId");
   const role = str(form, "role") as Role;
@@ -81,6 +83,7 @@ export async function grantRole(_p: ActionState, form: FormData): Promise<Action
 }
 
 export async function revokeRole(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const ctx = await requireStaff();
   const profileId = str(form, "profileId");
   const role = str(form, "role") as Role;
@@ -103,6 +106,7 @@ export async function revokeRole(_p: ActionState, form: FormData): Promise<Actio
 
 /** Remove all of a staff member's access (org-wide managers only). */
 export async function deactivateStaff(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const ctx = await requireRole("restaurant_manager");
   const profileId = str(form, "profileId");
   if (!profileId) return fail("Missing staff member.");
@@ -143,6 +147,7 @@ export async function deactivateStaff(_p: ActionState, form: FormData): Promise<
  * locking somebody out of everything.
  */
 export async function saveCapabilities(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const ctx = await requireRole("super_admin");
 
   const profileId = str(form, "profileId");

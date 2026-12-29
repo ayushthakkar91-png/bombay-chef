@@ -3,13 +3,14 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
-import { requireStaff, requireRole } from "@/lib/auth/dal";
+import { requireStaff, requireRole, requireCapability } from "@/lib/auth/dal";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
 
 const KINDS = ["holiday", "sick", "unpaid", "other"];
 
 /** A staff member raises a leave request for themselves. */
 export async function submitLeave(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const ctx = await requireStaff();
   const startDate = str(form, "startDate");
   const endDate = str(form, "endDate");
@@ -32,6 +33,7 @@ export async function submitLeave(_p: ActionState, form: FormData): Promise<Acti
 
 /** A manager approves or rejects a request at their location. */
 export async function decideLeave(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   const decision = str(form, "decision");
@@ -54,6 +56,7 @@ export async function decideLeave(_p: ActionState, form: FormData): Promise<Acti
 
 /** A staff member cancels their own pending request. */
 export async function cancelLeave(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const ctx = await requireStaff();
   const id = str(form, "id");
   if (!id) return fail("Missing request.");

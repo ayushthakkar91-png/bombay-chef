@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import {
   type ActionState,
   bool,
@@ -112,6 +112,7 @@ function dishError(error: { code?: string; message: string }, name: string): str
 }
 
 export async function createItem(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("menu");
   await requireRole("restaurant_manager");
   const { data, errors, values } = parseItem(form);
   if (!data) return fail("Couldn't add the dish.", errors, values);
@@ -133,6 +134,7 @@ export async function createItem(_prev: ActionState, form: FormData): Promise<Ac
 }
 
 export async function updateItem(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("menu");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   if (!id) return fail("Missing dish.");
@@ -152,6 +154,7 @@ export async function updateItem(_prev: ActionState, form: FormData): Promise<Ac
 }
 
 export async function deleteItem(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("menu");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   if (!id) return fail("Missing dish.");
@@ -168,6 +171,7 @@ export async function deleteItem(_prev: ActionState, form: FormData): Promise<Ac
 
 /** Quick availability toggle from the items table (no full form). */
 export async function toggleItemAvailable(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("menu");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const next = bool(form, "next");

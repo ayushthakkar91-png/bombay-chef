@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
-import { requireRole, requireStaff } from "@/lib/auth/dal";
+import { requireRole, requireStaff, requireCapability } from "@/lib/auth/dal";
 import { applyStockDelta } from "@/lib/inventory/stock";
 import { ITEM_CATEGORIES, WASTE_REASONS } from "@/lib/inventory/constants";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
@@ -21,6 +21,7 @@ async function audit(action: string, entity: string, entityId: string, locationI
 /* ---- Items (catalogue) ------------------------------------------------ */
 
 export async function saveItem(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const name = str(form, "name");
@@ -45,6 +46,7 @@ export async function saveItem(_p: ActionState, form: FormData): Promise<ActionS
 /* ---- Stock levels + adjustments --------------------------------------- */
 
 export async function setStockLevels(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const locationId = str(form, "locationId");
   const itemId = str(form, "itemId");
   if (!locationId || !itemId) return fail("Missing item.");
@@ -66,6 +68,7 @@ export async function setStockLevels(_p: ActionState, form: FormData): Promise<A
 }
 
 export async function adjustStock(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const locationId = str(form, "locationId");
   const itemId = str(form, "itemId");
   const delta = Number(str(form, "delta"));
@@ -83,6 +86,7 @@ export async function adjustStock(_p: ActionState, form: FormData): Promise<Acti
 /* ---- Waste ------------------------------------------------------------ */
 
 export async function recordWaste(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const locationId = str(form, "locationId");
   const itemId = str(form, "itemId");
   const qty = Number(str(form, "qty"));
@@ -108,6 +112,7 @@ export async function recordWaste(_p: ActionState, form: FormData): Promise<Acti
 /* ---- Recipes ---------------------------------------------------------- */
 
 export async function saveRecipeLine(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   await requireRole("restaurant_manager");
   const menuItemId = str(form, "menuItemId");
   const itemId = str(form, "itemId");
@@ -123,6 +128,7 @@ export async function saveRecipeLine(_p: ActionState, form: FormData): Promise<A
 }
 
 export async function removeRecipeLine(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   await requireRole("restaurant_manager");
   const menuItemId = str(form, "menuItemId");
   const itemId = str(form, "itemId");

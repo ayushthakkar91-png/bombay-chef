@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { type ActionState, fail, ok, str, intOrNull, bool } from "@/lib/admin/validation";
 
 function revalidateTables() {
@@ -11,6 +11,7 @@ function revalidateTables() {
 }
 
 export async function upsertTable(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   const name = str(form, "name");
@@ -49,6 +50,7 @@ export async function upsertTable(_p: ActionState, form: FormData): Promise<Acti
 }
 
 export async function deleteTable(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   if (!id || !locationId) return fail("Missing table.");
@@ -64,6 +66,7 @@ export async function deleteTable(_p: ActionState, form: FormData): Promise<Acti
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export async function upsertSlot(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   const weekday = intOrNull(form, "weekday");
@@ -107,6 +110,7 @@ export async function upsertSlot(_p: ActionState, form: FormData): Promise<Actio
 }
 
 export async function deleteSlot(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   if (!id || !locationId) return fail("Missing slot.");

@@ -1,6 +1,6 @@
 "use server";
 
-import { requireStaff } from "@/lib/auth/dal";
+import { hasCapability, requireStaff } from "@/lib/auth/dal";
 import { getUserClient } from "@/lib/supabase/clients";
 
 export type SearchHit = { group: string; label: string; sub?: string; href: string };
@@ -21,19 +21,27 @@ function maskGiftCode(code: unknown): string {
  * the last four characters regardless of role — they are bearer secrets.
  */
 export async function globalSearch(query: string): Promise<SearchHit[]> {
-  await requireStaff();
+  const ctx = await requireStaff();
   const term = query.trim();
   if (term.length < 2) return [];
   const supabase = await getUserClient();
   if (!supabase) return [];
   const like = `%${term.replace(/[%_,()*]/g, "")}%`; // strip PostgREST .or() metachars
 
+  // Search spans the whole panel, so without this it was the way round
+  // every section guard: a login restricted to Marketing could type a
+  // customer name and read back orders, bookings and gift-card balances.
+  // A section the login does not hold is not searched at all, which is both
+  // the correct answer and one less query.
+  const none = Promise.resolve({ data: [] as Record<string, unknown>[] });
+  const may = (c: Parameters<typeof hasCapability>[1]) => hasCapability(ctx, c);
+
   const [orders, reservations, customers, dishes, giftCards] = await Promise.all([
-    supabase.from("orders").select("code, contact_name, status").or(`code.ilike.${like},contact_name.ilike.${like}`).order("created_at", { ascending: false }).limit(5),
-    supabase.from("reservations").select("id, guest_name, party_size, status").or(`guest_name.ilike.${like},guest_phone.ilike.${like}`).order("created_at", { ascending: false }).limit(5),
-    supabase.from("customers").select("id, loyalty_opt_in, profiles!inner(full_name)").ilike("profiles.full_name", like).limit(5),
-    supabase.from("menu_items").select("id, name, price").ilike("name", like).limit(5),
-    supabase.from("gift_cards").select("code, recipient_name, balance_pence").or(`code.ilike.${like},recipient_name.ilike.${like}`).limit(5),
+    !may("orders") ? none : supabase.from("orders").select("code, contact_name, status").or(`code.ilike.${like},contact_name.ilike.${like}`).order("created_at", { ascending: false }).limit(5),
+    !may("reservations") ? none : supabase.from("reservations").select("id, guest_name, party_size, status").or(`guest_name.ilike.${like},guest_phone.ilike.${like}`).order("created_at", { ascending: false }).limit(5),
+    !may("customers") ? none : supabase.from("customers").select("id, loyalty_opt_in, profiles!inner(full_name)").ilike("profiles.full_name", like).limit(5),
+    !may("menu") ? none : supabase.from("menu_items").select("id, name, price").ilike("name", like).limit(5),
+    !may("customers") ? none : supabase.from("gift_cards").select("code, recipient_name, balance_pence").or(`code.ilike.${like},recipient_name.ilike.${like}`).limit(5),
   ]);
 
   const hits: SearchHit[] = [];

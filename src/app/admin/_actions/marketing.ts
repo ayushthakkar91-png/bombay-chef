@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { rateLimit } from "@/lib/ratelimit";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { sendCampaign } from "@/lib/marketing/campaigns";
 import { recomputeSegments } from "@/lib/marketing/segments";
 import { type ActionState, fail, ok, str, intOrNull, bool, isSlug } from "@/lib/admin/validation";
@@ -12,6 +12,7 @@ import { type ActionState, fail, ok, str, intOrNull, bool, isSlug } from "@/lib/
 /* ---- Campaigns -------------------------------------------------------- */
 
 export async function createCampaign(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
   const name = str(form, "name");
   const subject = str(form, "subject");
@@ -46,6 +47,7 @@ export async function createCampaign(_p: ActionState, form: FormData): Promise<A
 }
 
 export async function sendCampaignAction(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   if (!(await rateLimit("admin-campaign-send", { limit: 3, windowSec: 300, failClosed: true })).ok) {
     return fail("Campaigns are going out too quickly — wait a few minutes before sending another.");
   }
@@ -61,6 +63,7 @@ export async function sendCampaignAction(_p: ActionState, form: FormData): Promi
 /* ---- Segments --------------------------------------------------------- */
 
 export async function refreshSegments(): Promise<ActionState> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
   const res = await recomputeSegments();
   revalidatePath("/admin/marketing/segments");
@@ -71,6 +74,7 @@ export async function refreshSegments(): Promise<ActionState> {
 /* ---- Promotions (public discount codes) ------------------------------- */
 
 export async function createPromo(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
   const code = str(form, "code").toUpperCase();
   const kind = str(form, "kind");
@@ -115,6 +119,7 @@ export async function createPromo(_p: ActionState, form: FormData): Promise<Acti
 }
 
 export async function togglePromo(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const next = bool(form, "next");

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getServiceClient } from "@/lib/supabase/clients";
-import { getStaffContext } from "@/lib/auth/dal";
+import { getStaffContext, hasCapability } from "@/lib/auth/dal";
 import { roleAtLeast } from "@/lib/auth/roles";
 
 /**
@@ -18,6 +18,10 @@ export async function setAcceptingOrders(
 ): Promise<{ ok: boolean; error?: string }> {
   const ctx = await getStaffContext();
   if (!ctx || !roleAtLeast(ctx.grants, "staff", locationId)) return { ok: false, error: "Not allowed." };
+  // The pause switch lives on the Locations screen, so it follows that tick.
+  // Returned rather than redirected: this is called from a toggle, which
+  // shows the message in place.
+  if (!hasCapability(ctx, "locations")) return { ok: false, error: "You do not have access to this." };
 
   const supabase = getServiceClient();
   if (!supabase) return { ok: false, error: "Unavailable." };
@@ -50,6 +54,8 @@ export async function setAutoAcceptOrders(
   if (!ctx || !roleAtLeast(ctx.grants, "location_manager", locationId)) {
     return { ok: false, error: "Only a manager can change this." };
   }
+  // Auto-accept sits on the live orders screen, so it follows that tick.
+  if (!hasCapability(ctx, "orders")) return { ok: false, error: "You do not have access to this." };
 
   const supabase = getServiceClient();
   if (!supabase) return { ok: false, error: "Unavailable." };

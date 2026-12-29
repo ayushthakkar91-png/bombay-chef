@@ -3,13 +3,14 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { type ActionState, fail, ok, str, bool } from "@/lib/admin/validation";
 
 const MAX_DETAILS = 6;
 const MAX_DETAIL_LEN = 120;
 
 export async function updatePopup(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
 
   const enabled = bool(form, "enabled");

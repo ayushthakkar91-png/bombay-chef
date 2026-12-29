@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import {
   type ActionState,
   fail,
@@ -21,6 +21,7 @@ function revalidateMenu() {
 }
 
 export async function createCategory(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("menu");
   await requireRole("restaurant_manager");
 
   const id = str(form, "id").toLowerCase();
@@ -51,6 +52,7 @@ export async function createCategory(_prev: ActionState, form: FormData): Promis
 }
 
 export async function updateCategory(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("menu");
   await requireRole("restaurant_manager");
 
   const id = str(form, "id");
@@ -74,6 +76,7 @@ export async function updateCategory(_prev: ActionState, form: FormData): Promis
 }
 
 export async function deleteCategory(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("menu");
   await requireRole("restaurant_manager");
 
   const id = str(form, "id");

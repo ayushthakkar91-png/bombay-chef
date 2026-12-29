@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { rateLimit } from "@/lib/ratelimit";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
 import { ORDER_TRANSITIONS, type OrderStatus } from "@/lib/ordering/constants";
 import { enqueueOrderEmail, STATUS_EMAIL } from "@/lib/ordering/notify";
@@ -18,6 +18,7 @@ function revalidateOrders() {
 
 /** Advance an order's status (accept / preparing / ready / out / completed / cancel-unpaid). */
 export async function setOrderStatus(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("orders");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   const next = str(form, "status") as OrderStatus;
@@ -65,6 +66,7 @@ export async function setOrderStatus(_p: ActionState, form: FormData): Promise<A
 
 /** Requeue a dead-lettered (failed) notification for an order so it retries now. */
 export async function retryOrderNotification(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("orders");
   if (!(await rateLimit("admin-notify-retry", { limit: 20, windowSec: 60, failClosed: true })).ok) {
     return fail("Too many retries — wait a moment.");
   }
@@ -104,6 +106,7 @@ export async function retryOrderNotification(_p: ActionState, form: FormData): P
  * keep their history with the order id nulled.
  */
 export async function deleteOrder(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("orders");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   if (!id || !locationId) return fail("Missing order.");

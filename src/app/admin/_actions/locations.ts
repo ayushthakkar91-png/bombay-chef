@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import {
   type ActionState,
   bool,
@@ -114,6 +114,7 @@ function parseLocation(form: FormData) {
 }
 
 export async function createLocation(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("locations");
   await requireRole("restaurant_manager");
   const { data, errors, values } = parseLocation(form);
   if (!data) return fail("Couldn't add the location.", errors, values);
@@ -131,6 +132,7 @@ export async function createLocation(_prev: ActionState, form: FormData): Promis
 }
 
 export async function updateLocation(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("locations");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   if (!id) return fail("Missing location.");
@@ -149,6 +151,7 @@ export async function updateLocation(_prev: ActionState, form: FormData): Promis
 }
 
 export async function toggleLocationActive(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("locations");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const next = bool(form, "next");

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
-import { requireRole, requireStaff } from "@/lib/auth/dal";
+import { requireRole, requireStaff, requireCapability } from "@/lib/auth/dal";
 import { applyStockDelta } from "@/lib/inventory/stock";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
 
@@ -16,6 +16,7 @@ async function poLocation(poId: string): Promise<string | null> {
 }
 
 export async function createPurchaseOrder(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const supplierId = str(form, "supplierId");
   const locationId = str(form, "locationId");
   const expectedAt = str(form, "expectedAt") || null;
@@ -30,6 +31,7 @@ export async function createPurchaseOrder(_p: ActionState, form: FormData): Prom
 }
 
 export async function addPurchaseOrderItem(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const poId = str(form, "poId");
   const itemId = str(form, "itemId");
   const qtyOrdered = Number(str(form, "qtyOrdered"));
@@ -51,6 +53,7 @@ export async function addPurchaseOrderItem(_p: ActionState, form: FormData): Pro
 }
 
 export async function removePurchaseOrderItem(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const id = str(form, "id");
   const poId = str(form, "poId");
   if (!id || !poId) return fail("Missing line.");
@@ -65,6 +68,7 @@ export async function removePurchaseOrderItem(_p: ActionState, form: FormData): 
 }
 
 export async function setPurchaseOrderStatus(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const id = str(form, "id");
   const next = str(form, "status");
   if (!id || !["sent", "cancelled"].includes(next)) return fail("Invalid action.");
@@ -81,6 +85,7 @@ export async function setPurchaseOrderStatus(_p: ActionState, form: FormData): P
 
 /** Receive an order in full: add stock, log movements, update item costs. */
 export async function receivePurchaseOrder(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   const id = str(form, "id");
   if (!id) return fail("Missing order.");
   const locationId = await poLocation(id);

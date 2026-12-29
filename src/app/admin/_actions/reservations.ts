@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { type ActionState, fail, ok, str, intOrNull } from "@/lib/admin/validation";
 import { checkSlot } from "@/lib/reservations/availability";
 import { dateTimeToInstant } from "@/lib/reservations/time";
@@ -26,6 +26,7 @@ function parseHM(t: string): { h: number; m: number } | null {
 /* ---- Reservations ----------------------------------------------------- */
 
 export async function setReservationStatus(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   const next = str(form, "status") as ReservationStatus;
@@ -52,6 +53,7 @@ export async function setReservationStatus(_p: ActionState, form: FormData): Pro
 
 /** Move/modify a booking: date, time, party size and requests in one edit. */
 export async function moveReservation(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   const dateISO = str(form, "date");
@@ -92,6 +94,7 @@ export async function moveReservation(_p: ActionState, form: FormData): Promise<
 /* ---- Waitlist --------------------------------------------------------- */
 
 export async function convertWaitlist(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const waitlistId = str(form, "waitlistId");
   const locationId = str(form, "locationId");
   const dateISO = str(form, "date");
@@ -139,6 +142,7 @@ export async function convertWaitlist(_p: ActionState, form: FormData): Promise<
 }
 
 export async function removeWaitlist(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   if (!id || !locationId) return fail("Missing entry.");
@@ -154,6 +158,7 @@ export async function removeWaitlist(_p: ActionState, form: FormData): Promise<A
 /* ---- Blocks / closures ------------------------------------------------ */
 
 export async function addBlock(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const locationId = str(form, "locationId");
   const dateISO = str(form, "date");
   const startTime = str(form, "startTime");
@@ -185,6 +190,7 @@ export async function addBlock(_p: ActionState, form: FormData): Promise<ActionS
 }
 
 export async function removeBlock(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("reservations");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   if (!id || !locationId) return fail("Missing block.");

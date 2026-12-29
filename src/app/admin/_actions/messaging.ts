@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { rateLimit } from "@/lib/ratelimit";
 
 import { getUserClient, getServiceClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { sendCampaign } from "@/lib/messaging/campaigns";
 import { syncOrders, syncReservations, syncRewards } from "@/lib/messaging/sync";
 import { dispatchQueued } from "@/lib/messaging/dispatch";
@@ -21,6 +21,7 @@ async function audit(action: string, entity: string, entityId: string, after: Re
 /* ---- Templates -------------------------------------------------------- */
 
 export async function saveTemplate(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const name = str(form, "name");
@@ -41,6 +42,7 @@ export async function saveTemplate(_p: ActionState, form: FormData): Promise<Act
 /* ---- Campaigns -------------------------------------------------------- */
 
 export async function saveCampaign(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   const ctx = await requireRole("restaurant_manager");
   const name = str(form, "name");
   const body = str(form, "body");
@@ -58,6 +60,7 @@ export async function saveCampaign(_p: ActionState, form: FormData): Promise<Act
 }
 
 export async function sendCampaignAction(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   if (!(await rateLimit("admin-sms-send", { limit: 3, windowSec: 300, failClosed: true })).ok) {
     return fail("SMS campaigns are going out too quickly — wait a few minutes before sending another.");
   }
@@ -74,6 +77,7 @@ export async function sendCampaignAction(_p: ActionState, form: FormData): Promi
 /* ---- Consent ---------------------------------------------------------- */
 
 export async function setConsent(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("marketing");
   await requireRole("restaurant_manager");
   const phone = toE164(str(form, "phone"));
   if (!phone) return fail("Enter a valid phone number.");
@@ -97,6 +101,7 @@ export async function setConsent(_p: ActionState, form: FormData): Promise<Actio
 /* ---- Manual run (demo / catch-up) ------------------------------------- */
 
 export async function runMessagingNow(): Promise<ActionState> {
+  await requireCapability("marketing");
   if (!(await rateLimit("admin-messaging-run", { limit: 10, windowSec: 60, failClosed: true })).ok) {
     return fail("Too many sends in a row — try again shortly.");
   }

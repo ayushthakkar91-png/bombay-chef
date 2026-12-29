@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { type ActionState, bool, fail, ok, str } from "@/lib/admin/validation";
 
 /**
@@ -16,6 +16,7 @@ export async function setLocationAvailability(
   _prev: ActionState,
   form: FormData,
 ): Promise<ActionState> {
+  await requireCapability("reservations");
   const itemId = str(form, "itemId");
   const locationId = str(form, "locationId");
   const next = bool(form, "next");

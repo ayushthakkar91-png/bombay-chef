@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getServiceClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { minutesOfDay } from "@/lib/ordering/hours";
 import { type ActionState, fail, ok } from "@/lib/admin/validation";
 
@@ -21,6 +21,7 @@ const FULFILMENTS = ["collection", "delivery"] as const;
  * which is the thing this whole feature exists to stop.
  */
 export async function saveOrderingHours(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("locations");
   const ctx = await requireRole("restaurant_manager");
   void ctx;
 

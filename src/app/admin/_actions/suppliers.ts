@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { type ActionState, fail, ok, str, bool } from "@/lib/admin/validation";
 
 const poundsToPence = (s: string): number => Math.round((Number(s) || 0) * 100);
 
 export async function saveSupplier(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const name = str(form, "name");
@@ -32,6 +33,7 @@ export async function saveSupplier(_p: ActionState, form: FormData): Promise<Act
 }
 
 export async function toggleSupplier(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const next = bool(form, "next");
@@ -46,6 +48,7 @@ export async function toggleSupplier(_p: ActionState, form: FormData): Promise<A
 
 /** Add/update a supplier's price for an item; logs price changes to history. */
 export async function saveSupplierProduct(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   await requireRole("restaurant_manager");
   const supplierId = str(form, "supplierId");
   const itemId = str(form, "itemId");
@@ -77,6 +80,7 @@ export async function saveSupplierProduct(_p: ActionState, form: FormData): Prom
 }
 
 export async function deleteSupplierProduct(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("inventory");
   await requireRole("restaurant_manager");
   const id = str(form, "id");
   const supplierId = str(form, "supplierId");

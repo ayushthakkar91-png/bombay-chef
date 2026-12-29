@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getUserClient } from "@/lib/supabase/clients";
-import { requireRole } from "@/lib/auth/dal";
+import { requireRole, requireCapability } from "@/lib/auth/dal";
 import { dateTimeToInstant } from "@/lib/reservations/time";
 import { type ActionState, fail, ok, str } from "@/lib/admin/validation";
 
@@ -22,6 +22,7 @@ function buildTimes(dateISO: string, start: string, end: string): { starts: Date
 }
 
 export async function saveShift(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   const profileId = str(form, "profileId");
@@ -47,6 +48,7 @@ export async function saveShift(_p: ActionState, form: FormData): Promise<Action
 }
 
 export async function deleteShift(_p: ActionState, form: FormData): Promise<ActionState> {
+  await requireCapability("staff");
   const id = str(form, "id");
   const locationId = str(form, "locationId");
   if (!id || !locationId) return fail("Missing shift.");
