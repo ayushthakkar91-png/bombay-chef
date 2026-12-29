@@ -19,6 +19,7 @@ import {
   BadgePercent,
   BarChart3,
   PoundSterling,
+  HandCoins,
   CalendarCheck,
   UserCheck,
   Mail,
@@ -138,6 +139,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/admin/reports", label: "Reports", icon: BarChart3, minRank: 3, orgWide: true },
       { href: "/admin/reports/sales", label: "Sales", icon: PoundSterling, minRank: 3, orgWide: true },
+      { href: "/admin/reports/tips", label: "Driver tips", icon: HandCoins, minRank: 3, orgWide: true },
       { href: "/admin/reports/reservations", label: "Reservation reports", icon: CalendarCheck, minRank: 3, orgWide: true },
       { href: "/admin/reports/customers", label: "Customer reports", icon: UserCheck, minRank: 3, orgWide: true },
       { href: "/admin/reports/marketing", label: "Marketing reports", icon: Mail, minRank: 3, orgWide: true },
