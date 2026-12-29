@@ -8,9 +8,9 @@ import type { OrderStatus } from "@/lib/ordering/constants";
  * Driver tips, by the week they were taken.
  *
  * Weekly because that is how they are paid out: one pot at the end of the
- * week, split by whoever drove. The system does not record who delivered an
- * order — there is no driver on an order — so this totals the money and
- * leaves the split to whoever knows who was on.
+ * week, split equally between whoever drove. So the only figure that decides
+ * anything is the total — there is deliberately no per-branch or per-driver
+ * split here, because neither changes what anybody is handed.
  *
  * Counted the same way the sales report counts: a tip belongs to the week its
  * order was PLACED and paid for, and a cancelled or refunded order's tip is
@@ -34,19 +34,13 @@ export type TipWeek = {
   /** True for the week still being traded — its total is not final. */
   inProgress: boolean;
   tipPence: number;
-  /** Orders that carried a tip, not orders in the week. */
-  tippedOrders: number;
-  /** Delivery orders in the week, tipped or not — the denominator. */
-  deliveryOrders: number;
-  byBranch: { name: string; tipPence: number; tippedOrders: number }[];
 };
 
 export type TipsReport = {
+  /** Newest first: the week being paid out is the one you came for. */
   weeks: TipWeek[];
-  /** Everything in the range, for the figures above the table. */
+  /** Everything in the span, for the figure above the table. */
   tipPence: number;
-  tippedOrders: number;
-  deliveryOrders: number;
 };
 
 /** Add days to a `yyyy-mm-dd`, staying on calendar dates rather than instants. */
@@ -66,41 +60,33 @@ function mondayOnOrBefore(dateISO: string): string {
   return addDays(dateISO, dow === 0 ? -6 : -(dow - 1));
 }
 
-/** Today's London calendar date. */
-function londonToday(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
-}
+/** A London calendar date, from an instant or from now. */
+const londonDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(d);
 
 /**
  * The last `weeks` Monday-to-Sunday weeks, newest first.
  *
  * One query for the whole span rather than one per week: a payout screen that
- * made twelve round trips to show twelve rows would be slower than the report
+ * made eight round trips to show eight rows would be slower than the counting
  * it replaces.
  */
 export async function getTipsReport(weeks = 8): Promise<TipsReport | null> {
   const supabase = getServiceClient();
   if (!supabase) return null;
 
-  const thisMonday = mondayOnOrBefore(londonToday());
+  const thisMonday = mondayOnOrBefore(londonDate(new Date()));
   const firstMonday = addDays(thisMonday, -7 * (weeks - 1));
   const start = dateTimeToInstant(firstMonday, 0, 0);
   const end = dateTimeToInstant(addDays(thisMonday, 7), 0, 0);
 
-  const [{ data: orders }, { data: locs }] = await Promise.all([
-    supabase
-      .from("orders")
-      .select("location_id, tip_pence, status, fulfilment, placed_at")
-      .not("placed_at", "is", null)
-      .gte("placed_at", start.toISOString())
-      .lt("placed_at", end.toISOString())
-      .eq("fulfilment", "delivery")
-      .limit(20000),
-    supabase.from("locations").select("id, name"),
-  ]);
-
-  const nameOf = new Map<string, string>();
-  for (const l of locs ?? []) nameOf.set(l.id as string, (l.name as string) ?? "Branch");
+  const { data: orders } = await supabase
+    .from("orders")
+    .select("tip_pence, status, placed_at")
+    .not("placed_at", "is", null)
+    .gt("tip_pence", 0)
+    .gte("placed_at", start.toISOString())
+    .lt("placed_at", end.toISOString())
+    .limit(20000);
 
   // Every week in the span, so a week with no tips is a row of zeroes rather
   // than a gap. A missing week reads as "not loaded yet", and somebody would
@@ -113,51 +99,26 @@ export async function getTipsReport(weeks = 8): Promise<TipsReport | null> {
       endISO: addDays(startISO, 6),
       inProgress: startISO === thisMonday,
       tipPence: 0,
-      tippedOrders: 0,
-      deliveryOrders: 0,
-      byBranch: [],
     });
   }
 
-  const branchOf = new Map<string, Map<string, { name: string; tipPence: number; tippedOrders: number }>>();
-  const report: TipsReport = { weeks: [], tipPence: 0, tippedOrders: 0, deliveryOrders: 0 };
-
+  let tipPence = 0;
   for (const o of orders ?? []) {
     if (!REV.has(o.status as string)) continue;
-
-    // Which week it falls in, by its London date.
-    const placedISO = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(
-      new Date(o.placed_at as string),
-    );
-    const weekISO = mondayOnOrBefore(placedISO);
-    const week = byWeek.get(weekISO);
-    if (!week) continue;
-
-    week.deliveryOrders++;
-    report.deliveryOrders++;
-
     const tip = (o.tip_pence as number) ?? 0;
     if (tip <= 0) continue;
 
+    // Which week it falls in, by its LONDON date. Reading the UTC date would
+    // move a late Sunday order in summer into the previous week's payout.
+    const week = byWeek.get(mondayOnOrBefore(londonDate(new Date(o.placed_at as string))));
+    if (!week) continue;
+
     week.tipPence += tip;
-    week.tippedOrders++;
-    report.tipPence += tip;
-    report.tippedOrders++;
-
-    const branches = branchOf.get(weekISO) ?? new Map();
-    const id = o.location_id as string;
-    const row = branches.get(id) ?? { name: nameOf.get(id) ?? "Branch", tipPence: 0, tippedOrders: 0 };
-    row.tipPence += tip;
-    row.tippedOrders++;
-    branches.set(id, row);
-    branchOf.set(weekISO, branches);
+    tipPence += tip;
   }
 
-  for (const [weekISO, week] of byWeek) {
-    week.byBranch = [...(branchOf.get(weekISO)?.values() ?? [])].sort((a, b) => b.tipPence - a.tipPence);
-  }
-
-  // Newest first: the week you are about to pay out is the one you came for.
-  report.weeks = [...byWeek.values()].sort((a, b) => b.startISO.localeCompare(a.startISO));
-  return report;
+  return {
+    weeks: [...byWeek.values()].sort((a, b) => b.startISO.localeCompare(a.startISO)),
+    tipPence,
+  };
 }

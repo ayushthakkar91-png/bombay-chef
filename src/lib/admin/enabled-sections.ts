@@ -24,6 +24,7 @@ export const ADMIN_ENABLED_PREFIXES = [
   "/admin/locations", // delivery radius/fee, opening hours
   "/admin/staff", // branch logins: who can see which branch, at what level
   "/admin/reports/sales", // revenue
+  "/admin/reports/tips", // driver tips, by the week they are paid out
   "/admin/reports/loyalty", // points earned and redeemed, members by tier
 ] as const;
 
