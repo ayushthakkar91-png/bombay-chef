@@ -62,16 +62,29 @@ export async function getDailySummary(dateISO: string): Promise<DailySummary | n
   const start = dateTimeToInstant(dateISO, 0, 0);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
 
-  const [{ data: orders }, { data: locs }] = await Promise.all([
+  const readOrders = (columns: string) =>
     supabase
       .from("orders")
-      .select("location_id, total_pence, payment_method, status, source")
+      .select(columns)
       .not("placed_at", "is", null)
       .gte("placed_at", start.toISOString())
       .lt("placed_at", end.toISOString())
-      .limit(5000),
+      .limit(5000);
+
+  const columns = "location_id, total_pence, payment_method, status";
+  const [first, { data: locs }] = await Promise.all([
+    readOrders(`${columns}, source`),
     supabase.from("locations").select("id, name"),
   ]);
+  // 42703 is "no such column". Without `source` no order can have been marked
+  // dine-in, so the figures are still exact. Retrying after any other error
+  // would count table bills as cash.
+  const res = first.error?.code === "42703" ? await readOrders(columns) : first;
+  // Thrown, not returned as empty: "No online orders today" would be believed,
+  // and the weekly report skips a null day without saying so.
+  if (res.error) throw new Error(`[daily-summary] could not read orders for ${dateISO}: ${res.error.message}`);
+  // A column list held in a variable defeats supabase-js's row inference.
+  const orders = res.data as unknown as Record<string, unknown>[] | null;
 
   const nameOf = new Map<string, string>();
   for (const l of locs ?? []) nameOf.set(l.id as string, (l.name as string) ?? "Branch");

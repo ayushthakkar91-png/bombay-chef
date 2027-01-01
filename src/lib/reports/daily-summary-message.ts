@@ -63,7 +63,7 @@ export function renderDailySummary(s: DailySummary): string {
   }
   // Without this, a table that did pay cash makes the drawer look wrong.
   if (s.dineInOrders > 0) {
-    lines.push("<i>Plus any dine-in paid in cash — how each table paid is not recorded.</i>");
+    lines.push(`<i>Plus up to ${money(s.dineInPence)} if tables paid cash</i>`);
   }
 
   return lines.join("\n").trimEnd();

@@ -254,15 +254,24 @@ export async function listOrdersPage(
 export async function summariseOrders(
   locationId: string,
   filters: OrderFilters,
-): Promise<{ totalPence: number; orders: number; avgPence: number; cashPence: number; cardPence: number; dineInPence: number }> {
+): Promise<{ totalPence: number; orders: number; avgPence: number; cashPence: number; cardPence: number; dineInPence: number } | null> {
   const empty = { totalPence: 0, orders: 0, avgPence: 0, cashPence: 0, cardPence: 0, dineInPence: 0 };
   const supabase = await getUserClient();
   if (!supabase) return empty;
   if (filtersMatchNothing(filters)) return empty;
-  const base = supabase.from("orders").select("total_pence, payment_method, source").eq("location_id", locationId).limit(20000);
-  const q = applyOrderFilters(base as unknown as AnyQuery, filters) as unknown as typeof base;
-  const { data } = await q;
-  const rows = (data as { total_pence: number | null; payment_method: string | null; source: string | null }[] | null) ?? [];
+  const readTotals = (columns: string) => {
+    const base = supabase.from("orders").select(columns).eq("location_id", locationId).limit(20000);
+    return applyOrderFilters(base as unknown as AnyQuery, filters) as unknown as typeof base;
+  };
+  let res = await readTotals("total_pence, payment_method, source");
+  // 42703 is "no such column": with no `source` there are no dine-in rows to misfile.
+  if (res.error?.code === "42703") res = await readTotals("total_pence, payment_method");
+  if (res.error) {
+    // Null, not zeros, so the panel can say so while the order list still works.
+    console.error("[orders] could not total the history", res.error);
+    return null;
+  }
+  const rows = (res.data as unknown as { total_pence: number | null; payment_method: string | null; source?: string | null }[] | null) ?? [];
   let totalPence = 0, cashPence = 0, cardPence = 0, dineInPence = 0;
   for (const r of rows) {
     const t = r.total_pence ?? 0;

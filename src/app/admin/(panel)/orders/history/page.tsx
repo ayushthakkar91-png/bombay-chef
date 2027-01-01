@@ -155,7 +155,13 @@ export default async function OrderHistoryPage({
           <OrdersTable orders={orders} />
         </div>
 
-        <OrderSummary {...summary} />
+        {summary ? (
+          <OrderSummary {...summary} />
+        ) : (
+          <p role="alert" className="rounded-lg border border-sand bg-surface px-5 py-6 text-sm text-body">
+            The totals could not be loaded. Refresh the page to try again.
+          </p>
+        )}
       </div>
     </>
   );

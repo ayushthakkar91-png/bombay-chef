@@ -134,9 +134,29 @@ describe("dine-in in the close-of-day message", () => {
     expect(text).toContain("£0.00 should be in the till.");
   });
 
-  it("warns that a table paying cash puts more in the drawer than the figure", () => {
-    expect(renderDailySummary(summary({ dineInOrders: 1, dineInPence: 2000 })))
-      .toContain("Plus any dine-in paid in cash");
+  it("bounds how much more a table paying cash could put in the drawer", () => {
+    expect(renderDailySummary(summary({ dineInOrders: 3, dineInPence: 6000 })))
+      .toContain("Plus up to £60.00 if tables paid cash");
+  });
+
+  it("adds dine-in across branches", () => {
+    const out = renderDailySummary({
+      dateISO: "2026-12-21",
+      branches: [
+        { ...branch("Balham", 3, 7000, 1, 1000), cardOrders: 0, cardPence: 0, dineInOrders: 2, dineInPence: 6000 },
+        { ...branch("Battersea", 2, 3500, 1, 2000), cardOrders: 0, cardPence: 0, dineInOrders: 1, dineInPence: 1500 },
+      ],
+      orders: 5,
+      totalPence: 10500,
+      cashOrders: 2,
+      cashPence: 3000,
+      dineInOrders: 3,
+      dineInPence: 7500,
+    });
+    const group = out.slice(out.indexOf("All branches"));
+    expect(group).toContain("Dine-in: 3 · £75.00");
+    expect(group).toContain("£30.00 should be in the till.");
+    expect(group).toContain("Plus up to £75.00 if tables paid cash");
   });
 });
 
