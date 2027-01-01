@@ -64,6 +64,12 @@ export async function priceCart(
    *  checkDelivery. When provided (delivery to a served postcode), it replaces
    *  the flat delivery_fee_pence; falls back to the flat fee otherwise. */
   deliveryFeePenceOverride?: number | null,
+  /** Staff are taking the order at the table, so the website's own on/off
+   *  switches do not apply. Safe because those switches only say what the
+   *  public may order online; a seated guest is already here, and every check
+   *  on the dishes themselves still runs. Only pass it from a staff-gated
+   *  Server Action, never with a value that came from the browser. */
+  takenOnPremises = false,
 ): Promise<PriceResult> {
   const supabase = getServiceClient();
   if (!supabase) return { ok: false, error: "Ordering is temporarily unavailable." };
@@ -79,7 +85,7 @@ export async function priceCart(
   const config = loc as LocationConfig;
 
   if (fulfilment === "delivery" && !config.delivery_enabled) return { ok: false, error: "Delivery isn't available here." };
-  if (fulfilment === "collection" && !config.collection_enabled) return { ok: false, error: "Collection isn't available here." };
+  if (fulfilment === "collection" && !config.collection_enabled && !takenOnPremises) return { ok: false, error: "Collection isn't available here." };
 
   const itemIds = [...new Set(lines.map((l) => l.itemId))];
   const modifierIds = [...new Set(lines.flatMap((l) => l.modifierIds))];

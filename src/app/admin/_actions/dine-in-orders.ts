@@ -35,7 +35,7 @@ export async function priceDineInOrder(input: {
 }): Promise<PriceResult> {
   await requireCapability("orders");
   await requireRole("staff", input.locationId);
-  return priceCart(input.locationId, "collection", input.lines, null, null, 0);
+  return priceCart(input.locationId, "collection", input.lines, null, null, 0, true);
 }
 
 export async function placeDineInOrder(input: DineInOrderInput): Promise<DineInOrderResult> {
@@ -49,7 +49,7 @@ export async function placeDineInOrder(input: DineInOrderInput): Promise<DineInO
   const tableNumber = input.tableNumber.trim();
 
   // ---- The same arithmetic as the website -------------------------------
-  const price = await priceCart(input.locationId, "collection", input.lines, null, null, 0);
+  const price = await priceCart(input.locationId, "collection", input.lines, null, null, 0, true);
   if (!price.ok) return { ok: false, error: price.error };
 
   // ---- A double-tap places one order, not two --------------------------
