@@ -61,7 +61,23 @@ export async function GET(request: Request) {
   }
 
   const todayISO = searchParams.get("date") || londonDateISO(now);
-  const summary = await getWeeklySummary(todayISO);
+  let summary;
+  try {
+    summary = await getWeeklySummary(todayISO);
+  } catch (e) {
+    console.error(`[weekly-summary] could not read the orders: ${e instanceof Error ? e.message : String(e)}`);
+    // Said in the chat the report is expected in: a missing message looks the
+    // same as a quiet night, and nobody is watching the logs.
+    const chat = reportsChatId();
+    if (isTelegramConfigured() && chat) {
+      try {
+        await sendTelegramMessage({ chatId: chat, text: "<b>Last week</b>\nCould not read the orders, totals not available." });
+      } catch (sendError) {
+        console.error(`[weekly-summary] could not send the warning: ${sendError instanceof Error ? sendError.message : String(sendError)}`);
+      }
+    }
+    return NextResponse.json({ error: "Couldn't read the orders." }, { status: 500 });
+  }
   if (!summary) return NextResponse.json({ error: "Database not connected." }, { status: 503 });
 
   const text = renderWeeklySummary(summary);

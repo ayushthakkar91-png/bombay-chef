@@ -62,7 +62,23 @@ export async function GET(request: Request) {
   // Past midnight in London the day being closed is the one that just ended.
   const closing = hour === 0 ? new Date(now.getTime() - 2 * 60 * 60 * 1000) : now;
   const dateISO = searchParams.get("date") || londonDateISO(closing);
-  const summary = await getDailySummary(dateISO);
+  let summary;
+  try {
+    summary = await getDailySummary(dateISO);
+  } catch (e) {
+    console.error(`[daily-summary] could not read the orders: ${e instanceof Error ? e.message : String(e)}`);
+    // Said in the chat the report is expected in: a missing message looks the
+    // same as a quiet night, and nobody is watching the logs.
+    const chat = reportsChatId();
+    if (isTelegramConfigured() && chat) {
+      try {
+        await sendTelegramMessage({ chatId: chat, text: "<b>Close of day</b>\nCould not read the orders, totals not available." });
+      } catch (sendError) {
+        console.error(`[daily-summary] could not send the warning: ${sendError instanceof Error ? sendError.message : String(sendError)}`);
+      }
+    }
+    return NextResponse.json({ error: "Couldn't read the orders." }, { status: 500 });
+  }
   if (!summary) return NextResponse.json({ error: "Database not connected." }, { status: 503 });
 
   const text = renderDailySummary(summary);
