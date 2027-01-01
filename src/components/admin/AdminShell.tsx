@@ -11,6 +11,7 @@ import {
   CalendarDays,
   ShoppingBag,
   ChefHat,
+  ConciergeBell,
   Users,
   Megaphone,
   Send,
@@ -100,6 +101,10 @@ const NAV: NavGroup[] = [
       // looking up a past order and checking the printer are all the same
       // job; the Orders page is where you choose between them.
       { href: "/admin/orders", label: "Orders", icon: ShoppingBag, minRank: 1, match: "prefix" },
+      // The exception to the one-entry rule above. A waiter on the floor opens
+      // this and nothing else for a whole shift; making them go through the
+      // Orders hub first costs a tap at every table.
+      { href: "/admin/orders/dine-in", label: "Dine-in", icon: ConciergeBell, minRank: 1 },
     ],
   },
   {
