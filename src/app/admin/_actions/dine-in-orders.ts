@@ -24,7 +24,7 @@ import type { CartLineInput } from "@/lib/ordering/types";
  */
 
 export type DineInOrderResult =
-  | { ok: true; code: string; dailySeq: number | null; totalPence: number }
+  | { ok: true; orderId: string; code: string; dailySeq: number | null; totalPence: number }
   | { ok: false; error: string };
 
 /** Live totals while the waiter builds the order. */
@@ -55,7 +55,7 @@ export async function placeDineInOrder(input: DineInOrderInput): Promise<DineInO
   // ---- A double-tap places one order, not two --------------------------
   const { data: existing } = await supabase
     .from("orders")
-    .select("code, status, daily_seq, total_pence")
+    .select("id, code, status, daily_seq, total_pence")
     .eq("idempotency_key", input.idempotencyKey)
     .maybeSingle();
   if (existing) {
@@ -64,7 +64,7 @@ export async function placeDineInOrder(input: DineInOrderInput): Promise<DineInO
     if (existing.status === "cancelled" || existing.status === "pending_payment") {
       return { ok: false, error: "That attempt did not go through. Send the order again." };
     }
-    return { ok: true, code: existing.code as string, dailySeq: (existing.daily_seq as number | null) ?? null, totalPence: existing.total_pence as number };
+    return { ok: true, orderId: existing.id as string, code: existing.code as string, dailySeq: (existing.daily_seq as number | null) ?? null, totalPence: existing.total_pence as number };
   }
 
   // ---- The order itself ---------------------------------------------------
@@ -157,5 +157,5 @@ export async function placeDineInOrder(input: DineInOrderInput): Promise<DineInO
 
   revalidatePath("/admin/orders");
   revalidatePath("/admin/orders/live");
-  return { ok: true, code: order.code as string, dailySeq: (placed?.daily_seq as number | null) ?? null, totalPence: price.totalPence };
+  return { ok: true, orderId, code: order.code as string, dailySeq: (placed?.daily_seq as number | null) ?? null, totalPence: price.totalPence };
 }
