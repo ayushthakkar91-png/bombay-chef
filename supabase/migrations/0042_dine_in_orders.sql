@@ -12,8 +12,18 @@
 --
 -- table_number is nullable: every existing and non-dine-in order has no table.
 --
+-- The check is added NOT VALID, then validated in a second statement. Adding
+-- it directly scans the whole orders table under a lock that blocks writes,
+-- which a live ordering site cannot afford. NOT VALID enforces the check on
+-- every new write at once and skips the scan, and VALIDATE takes a lighter
+-- lock. This deliberately departs from the shape 0036 used.
+--
+-- If an existing row held a source outside the four, the VALIDATE step fails
+-- and leaves the new check in place for new writes. A plain ADD would have
+-- failed and left the table with no source check at all.
+--
 -- Additive only: one nullable column and one swapped check constraint. Nothing
--- is rewritten, deleted or locked beyond the constraint check.
+-- is rewritten, deleted or dropped.
 -- Safe to run twice. Safe to run while the site is live.
 -- ============================================================================
 
@@ -22,7 +32,10 @@ alter table orders
 
 alter table orders
   add constraint orders_source_check
-  check (source in ('web', 'phone', 'walk_in', 'dine_in'));
+  check (source in ('web', 'phone', 'walk_in', 'dine_in')) not valid;
+
+alter table orders
+  validate constraint orders_source_check;
 
 alter table orders
   add column if not exists table_number text;
