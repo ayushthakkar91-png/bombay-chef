@@ -46,7 +46,11 @@ export default async function DineInPadPage({
   }
 
   return (
+    // Keyed on the branch. Switching branches only changes a search param, so
+    // React would otherwise keep the pad mounted and carry one branch's lines,
+    // prices and idempotency key across to the other.
     <DineInPad
+      key={location.id}
       location={{ id: location.id, slug: location.slug, name: location.name }}
       menu={menu}
       locations={scoped.map((l) => ({ id: l.id, slug: l.slug, name: l.name }))}

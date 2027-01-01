@@ -32,7 +32,15 @@ import { priceDineInOrder, placeDineInOrder } from "@/app/admin/_actions/dine-in
  */
 
 type Line = {
-  key: string;
+  /**
+   * Unique per line, never reused. The merge signature below is NOT an
+   * identity: two kormas are two lines the moment one of them carries a note,
+   * and keying edits off the signature meant "no nuts" typed on one landed on
+   * both — and the stepper and the bin moved both too.
+   */
+  id: string;
+  /** Same dish, same options: what a second tap is allowed to merge into. */
+  sig: string;
   item: OrderMenuItem;
   modifiers: OrderModifier[];
   qty: number;
@@ -65,6 +73,8 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
   // The last server price and the lines it was for. "Still pricing" is the gap
   // between the two, derived rather than stored.
   const [priced, setPriced] = useState<{ sig: string; result: PriceResult | null }>({ sig: "", result: null });
+  // Bumped to ask the server again after the call itself failed.
+  const [priceAttempt, setPriceAttempt] = useState(0);
 
   // ---- Sending -------------------------------------------------------------
   const [pending, startTransition] = useTransition();
@@ -74,6 +84,22 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
   // back the one order; a new attempt after a failure needs a new key, or the
   // server would answer "already placed" to an order that never was.
   const attemptKey = useRef<string>(crypto.randomUUID());
+  /**
+   * Set when a send's outcome is UNKNOWN — the request left but no reply came
+   * back — and holds exactly what was sent with the frozen key.
+   *
+   * Two things hang off it. The key stops being regenerated, because the
+   * server may still be finishing that first request and a fresh key would
+   * print a second ticket. And if the waiter then changes the table or the
+   * dishes, the frozen key no longer stands for what is on screen: sending it
+   * would hand back the OLD order's code and total under the NEW table number
+   * while the new dishes never reach the kitchen. So that combination is
+   * blocked until somebody has looked at Live orders.
+   *
+   * The ref is what the async send reads; the state is what the screen reads.
+   */
+  const unresolved = useRef<string | null>(null);
+  const [unresolvedSig, setUnresolvedSig] = useState<string | null>(null);
   // useTransition's flag lands a tick after the click. A second tap inside
   // that tick would start a second send, so the guard is a ref, not state.
   const sending = useRef(false);
@@ -114,42 +140,79 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
         .catch(() => { if (!cancelled) setPriced({ sig: priceSig, result: null }); });
     }, 200);
     return () => { cancelled = true; clearTimeout(t); };
-    // priceSig encodes every line used above.
+    // priceSig encodes every line used above; priceAttempt is the retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [priceSig, location.id, location.slug]);
+  }, [priceSig, priceAttempt, location.id, location.slug]);
 
   const price = wire.length > 0 ? priced.result : null;
   const pricing = wire.length > 0 && priced.sig !== priceSig;
+  // The call itself failed. Without a way back the screen sits on "—" with
+  // Send greyed out and no way to ask again short of changing the order.
+  const priceUnavailable = wire.length > 0 && !pricing && priced.result === null;
+
+  function retryPricing() {
+    setPriced({ sig: "", result: null });
+    setPriceAttempt((n) => n + 1);
+  }
   const itemCount = lines.reduce((s, l) => s + l.qty, 0);
 
   // ---- Building the order --------------------------------------------------
+  // Nothing may change while a send is in flight: the payload has already left,
+  // so a dish tapped now would never reach the kitchen and "Next table" would
+  // wipe it without trace.
+  const locked = pending;
+
   function add(item: OrderMenuItem, modifiers: OrderModifier[] = []) {
-    const key = item.id + "|" + modifiers.map((m) => m.id).join(",");
+    if (locked) return;
+    const sig = item.id + "|" + modifiers.map((m) => m.id).join(",");
     setLines((prev) => {
-      const i = prev.findIndex((l) => l.key === key && !l.notes);
+      const i = prev.findIndex((l) => l.sig === sig && !l.notes);
       if (i >= 0) return prev.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-      return [...prev, { key, item, modifiers, qty: 1, notes: "" }];
+      return [...prev, { id: crypto.randomUUID(), sig, item, modifiers, qty: 1, notes: "" }];
     });
     setChoosing(null);
   }
 
   function pick(item: OrderMenuItem) {
+    if (locked) return;
     // A dish with a size or a choice of meat cannot go on a ticket without it.
     const required = item.modifierGroups.filter((g) => g.minSelect > 0);
     if (required.length === 0) add(item);
     else setChoosing(item);
   }
 
-  function setQty(key: string, qty: number) {
-    setLines((prev) => (qty <= 0 ? prev.filter((l) => l.key !== key) : prev.map((l) => (l.key === key ? { ...l, qty } : l))));
+  function setQty(id: string, qty: number) {
+    if (locked) return;
+    setLines((prev) => (qty <= 0 ? prev.filter((l) => l.id !== id) : prev.map((l) => (l.id === id ? { ...l, qty } : l))));
+  }
+
+  function setLineNote(id: string, note: string) {
+    if (locked) return;
+    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, notes: note } : l)));
   }
 
   // ---- Sending -------------------------------------------------------------
-  const canSend = !pending && !pricing && lines.length > 0 && table.trim().length > 0 && price?.ok === true;
+  /** Everything the key would stand for. Compared against a frozen attempt. */
+  const payloadSig = JSON.stringify({ table: table.trim(), lines: wire, notes: notes.trim() });
+  /** An unknown outcome, and the order has changed since. Nobody may send. */
+  const strandedByEdit = unresolvedSig !== null && unresolvedSig !== payloadSig;
+  /**
+   * An unknown outcome whose retry the server then refused. That answer is
+   * ambiguous in exactly the wrong way: it means either the first request is
+   * still running, or it ended up cancelled. Retrying the frozen key can only
+   * repeat the refusal, and minting a new one risks the second ticket, so the
+   * screen stops and asks for a human to look.
+   */
+  const [strandedStuck, setStrandedStuck] = useState(false);
+  const blocked = strandedByEdit || strandedStuck;
+
+  const canSend =
+    !pending && !pricing && !blocked && lines.length > 0 && table.trim().length > 0 && price?.ok === true;
 
   function send() {
     if (sending.current || !canSend) return;
     sending.current = true;
+    const sig = payloadSig;
     setError(null);
     startTransition(async () => {
       try {
@@ -162,32 +225,57 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
           idempotencyKey: attemptKey.current,
         });
         if (r.ok) {
+          unresolved.current = null;
+          setUnresolvedSig(null);
           setReviewing(false);
           setPlaced({ ...r, table: table.trim() });
         } else {
           setError(r.error);
-          // Nothing is live in the kitchen after a failure — the order was
-          // either never created or cancelled by the server. A fresh key is
-          // what makes "try again" an actual retry rather than a replay of
-          // the answer the server already gave.
-          attemptKey.current = crypto.randomUUID();
+          // The server answered, so nothing of ours is live in the kitchen —
+          // the order was either never created or cancelled — and a fresh key
+          // is what makes "try again" a real retry rather than a replay of the
+          // answer just given.
+          //
+          // Unless an earlier attempt's outcome is still unknown. Then this
+          // failure can be the server refusing a key whose first request has
+          // not finished yet, and a fresh key would be the duplicate ticket
+          // the key exists to prevent. Keep it frozen.
+          if (unresolved.current === null) attemptKey.current = crypto.randomUUID();
+          else setStrandedStuck(true);
         }
       } catch {
-        // The tablet lost the room's wifi part-way. Unlike the branch above we
-        // do NOT know whether the kitchen got it, so the key is kept: tapping
-        // send again replays the same key and the server hands back the one
-        // order rather than printing a second ticket.
-        setError("Could not reach the kitchen. Tap send again — it will not order twice.");
+        // The tablet lost the room's wifi part-way through. We do not know
+        // whether the kitchen got it, which is a different thing from knowing
+        // it did not: freeze the key and what it was sent with.
+        unresolved.current = sig;
+        setUnresolvedSig(sig);
+        setError("Could not reach the kitchen. Tap send again — the same order will not be sent twice.");
       } finally {
         sending.current = false;
       }
     });
   }
 
+  /**
+   * The escape from a stranded attempt, and the only one: the waiter has gone
+   * and looked at Live orders. Nothing here can check for them — the lost
+   * reply is exactly the information we do not have.
+   */
+  function sendAsNewOrder() {
+    unresolved.current = null;
+    setUnresolvedSig(null);
+    setStrandedStuck(false);
+    attemptKey.current = crypto.randomUUID();
+    setError(null);
+  }
+
   /** A second round for the same table is deliberately a new order and a new
    *  ticket, so everything resets — including the table. */
   function nextTable() {
     attemptKey.current = crypto.randomUUID();
+    unresolved.current = null;
+    setUnresolvedSig(null);
+    setStrandedStuck(false);
     setPlaced(null);
     setError(null);
     setTable("");
@@ -220,7 +308,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
           type="button"
           autoFocus
           onClick={nextTable}
-          className="mt-8 w-full rounded-lg bg-primary px-6 py-5 text-lg font-medium text-on-dark transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+          className="mt-8 w-full rounded-lg bg-text px-6 py-5 text-lg font-medium text-on-dark transition-colors hover:bg-text/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
         >
           Next table
         </button>
@@ -287,7 +375,8 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
         <button
           type="button"
           onClick={() => setSeated(false)}
-          className="rounded-lg border border-sand px-4 py-3 text-base text-body transition-colors hover:bg-sand/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+          disabled={locked}
+          className="rounded-lg border border-sand px-4 py-3 text-base text-body transition-colors hover:bg-sand/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-50"
         >
           Change
         </button>
@@ -336,7 +425,8 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
                 <button
                   type="button"
                   onClick={() => pick(m)}
-                  className="flex min-h-[4.5rem] w-full items-center gap-4 rounded-lg border border-sand bg-surface px-4 py-3 text-left transition-colors hover:bg-sand/40 active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass motion-safe:active:scale-[0.995]"
+                  disabled={locked}
+                  className="flex min-h-[4.5rem] w-full items-center gap-4 rounded-lg border border-sand bg-surface px-4 py-3 text-left transition-colors hover:bg-sand/40 active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:scale-[0.995]"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block text-[17px] font-medium leading-snug text-text">{m.name}</span>
@@ -359,10 +449,23 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
 
       {/* The running order, pinned where a thumb already is. */}
       <div className="sticky bottom-0 -mx-4 mt-5 border-t border-sand bg-surface px-4 py-3 md:-mx-8 md:px-8">
-        {error && (
+        {error && !blocked && (
           <p role="alert" className="mb-3 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
             {error}
           </p>
+        )}
+        {blocked && <StrandedNotice table={table} byEdit={strandedByEdit} onNewOrder={sendAsNewOrder} className="mb-3" />}
+        {priceUnavailable && (
+          <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
+            <span>The total could not be worked out.</span>
+            <button
+              type="button"
+              onClick={retryPricing}
+              className="rounded-lg border border-brass/60 px-4 py-2.5 font-medium transition-colors hover:bg-brass/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+            >
+              Try again
+            </button>
+          </div>
         )}
         <div className="flex items-center gap-3">
           <button
@@ -426,7 +529,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
           ) : (
             <ul className="divide-y divide-sand">
               {lines.map((l) => (
-                <li key={l.key} className="py-4">
+                <li key={l.id} className="py-4">
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-[17px] font-medium leading-snug text-text">{l.item.name}</p>
@@ -440,22 +543,23 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
                   </div>
                   <div className="mt-3 flex items-center gap-3">
                     <div className="inline-flex items-center rounded-lg border border-sand">
-                      <StepButton label={`One fewer ${l.item.name}`} onClick={() => setQty(l.key, l.qty - 1)}>
+                      <StepButton label={`One fewer ${l.item.name}`} disabled={locked} onClick={() => setQty(l.id, l.qty - 1)}>
                         <Minus className="h-5 w-5" />
                       </StepButton>
                       <span className="w-10 text-center text-lg font-semibold tabular-nums text-text">{l.qty}</span>
-                      <StepButton label={`One more ${l.item.name}`} onClick={() => setQty(l.key, l.qty + 1)}>
+                      <StepButton label={`One more ${l.item.name}`} disabled={locked} onClick={() => setQty(l.id, l.qty + 1)}>
                         <Plus className="h-5 w-5" />
                       </StepButton>
                     </div>
                     <input
                       value={l.notes}
-                      onChange={(e) => setLines((prev) => prev.map((x) => (x.key === l.key ? { ...x, notes: e.target.value } : x)))}
+                      onChange={(e) => setLineNote(l.id, e.target.value)}
                       placeholder="No chilli, on the side…"
                       aria-label={`Note for ${l.item.name}`}
-                      className="min-w-0 flex-1 rounded-lg border border-sand bg-surface px-3 py-3 text-base text-text placeholder:text-body/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+                      readOnly={locked}
+                      className="min-w-0 flex-1 read-only:opacity-60 rounded-lg border border-sand bg-surface px-3 py-3 text-base text-text placeholder:text-body/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
                     />
-                    <StepButton label={`Remove ${l.item.name}`} onClick={() => setQty(l.key, 0)}>
+                    <StepButton label={`Remove ${l.item.name}`} disabled={locked} onClick={() => setQty(l.id, 0)}>
                       <Trash2 className="h-5 w-5" />
                     </StepButton>
                   </div>
@@ -469,7 +573,8 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Note for the whole table — allergy, serve together…"
             aria-label="Note for the whole order"
-            className="mt-5 min-h-20 w-full resize-y rounded-lg border border-sand bg-surface px-4 py-3 text-base text-text placeholder:text-body/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+            readOnly={locked}
+            className="mt-5 min-h-20 w-full read-only:opacity-60 resize-y rounded-lg border border-sand bg-surface px-4 py-3 text-base text-text placeholder:text-body/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
           />
 
           <div className="mt-5 flex items-baseline justify-between border-t border-sand pt-4">
@@ -480,10 +585,26 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
           </div>
           {price?.ok && <p className="mt-1 text-right text-sm text-body">Ready in about {price.etaMin} min.</p>}
           {price && !price.ok && <p role="alert" className="mt-2 text-sm text-[#6b5418]">{price.error}</p>}
-          {error && (
-            <p role="alert" className="mt-4 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
-              {error}
-            </p>
+          {priceUnavailable && (
+            <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
+              <span>The total could not be worked out.</span>
+              <button
+                type="button"
+                onClick={retryPricing}
+                className="rounded-lg border border-brass/60 px-4 py-2.5 font-medium transition-colors hover:bg-brass/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+          {blocked ? (
+            <StrandedNotice table={table} byEdit={strandedByEdit} onNewOrder={sendAsNewOrder} className="mt-4" />
+          ) : (
+            error && (
+              <p role="alert" className="mt-4 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
+                {error}
+              </p>
+            )
           )}
 
           <button
@@ -505,6 +626,43 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
 }
 
 /* ---------------------------------------------------------------------- */
+
+/**
+ * The one dead end the pad cannot resolve on its own: an order that was sent
+ * once with no reply. Only a human looking at Live orders knows whether the
+ * kitchen has it, so the screen says exactly that and offers the one honest
+ * way out rather than guessing on the waiter's behalf.
+ */
+function StrandedNotice({
+  table,
+  byEdit,
+  onNewOrder,
+  className,
+}: {
+  table: string;
+  byEdit: boolean;
+  onNewOrder: () => void;
+  className?: string;
+}) {
+  return (
+    <div role="alert" className={`rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418] ${className ?? ""}`}>
+      <p>
+        Table {table} was sent once and no reply came back.{" "}
+        {byEdit
+          ? "The order has changed since, so sending again could hand you the earlier order’s number while these dishes never reach the kitchen."
+          : "Sending it again was refused, which means it may already be with the kitchen."}{" "}
+        Check Live orders first.
+      </p>
+      <button
+        type="button"
+        onClick={onNewOrder}
+        className="mt-2 rounded-lg border border-brass/60 px-4 py-2.5 font-medium transition-colors hover:bg-brass/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+      >
+        It is not there — send this as a new order
+      </button>
+    </div>
+  );
+}
 
 function KeypadKey({ children, onClick, label }: { children: React.ReactNode; onClick: () => void; label?: string }) {
   return (
@@ -534,13 +692,14 @@ function CourseTab({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-function StepButton({ children, onClick, label }: { children: React.ReactNode; onClick: () => void; label: string }) {
+function StepButton({ children, onClick, label, disabled }: { children: React.ReactNode; onClick: () => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex h-12 w-12 items-center justify-center rounded-lg text-body transition-colors hover:bg-sand/60 hover:text-text active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+      disabled={disabled}
+      className="flex h-12 w-12 items-center justify-center rounded-lg text-body transition-colors hover:bg-sand/60 hover:text-text active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-40"
     >
       {children}
     </button>
