@@ -2,6 +2,7 @@ import { requireCapability, requireRole } from "@/lib/auth/dal";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
 import { getOrderingMenu } from "@/lib/repositories/ordering-menu";
+import { getFloor } from "@/lib/repositories/dine-in-tabs";
 import { PageHeader } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
 import { DineInPad } from "@/components/admin/orders/DineInPad";
@@ -34,7 +35,11 @@ export default async function DineInPadPage({
   // Re-checked at the resolved branch: the capability says "may take orders",
   // this says "may take them here".
   await requireRole("staff", location.id);
-  const menu = await getOrderingMenu(location.slug);
+  // The branch’s own tables, so the pad offers names the kitchen knows
+  // instead of asking a waiter to type a number. getFloor rather than a
+  // bare table list because both screens must show the same names in the
+  // same order, and one reader is how they stay that way.
+  const [menu, tables] = await Promise.all([getOrderingMenu(location.slug), getFloor(location.id)]);
 
   if (!menu) {
     return (
@@ -53,6 +58,7 @@ export default async function DineInPadPage({
       key={location.id}
       location={{ id: location.id, slug: location.slug, name: location.name }}
       menu={menu}
+      tables={tables ?? []}
       locations={scoped.map((l) => ({ id: l.id, slug: l.slug, name: l.name }))}
       takenBy={ctx.fullName ?? ctx.email ?? "staff"}
     />

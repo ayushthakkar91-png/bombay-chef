@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
+  LayoutGrid,
   Activity,
   UtensilsCrossed,
   MapPin,
@@ -105,6 +106,10 @@ const NAV: NavGroup[] = [
       // this and nothing else for a whole shift; making them go through the
       // Orders hub first costs a tap at every table.
       { href: "/admin/orders/dine-in", label: "Dine-in", icon: ConciergeBell, minRank: 1 },
+      // Same exception, same reason. A waiter running tabs lives on the floor
+      // map for a whole shift. "prefix" keeps it lit while they are inside
+      // one table's tab, which is where they mostly are.
+      { href: "/admin/orders/tables", label: "Tables", icon: LayoutGrid, minRank: 1, match: "prefix" },
     ],
   },
   {

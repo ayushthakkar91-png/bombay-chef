@@ -1,15 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Search, Minus, Plus, Trash2, Check, Printer, Delete, X } from "lucide-react";
+import Link from "next/link";
+import { Minus, Plus, Trash2, Check, Printer, ArrowLeft } from "lucide-react";
 
 import type { OrderingMenu, OrderMenuItem, OrderModifier } from "@/lib/repositories/ordering-menu";
+import type { FloorTable } from "@/lib/repositories/dine-in-tabs";
 import type { CartLineInput } from "@/lib/ordering/types";
 import type { PriceResult } from "@/lib/ordering/pricing";
 import { money } from "@/lib/format";
 import { Spinner } from "@/components/admin/primitives";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
 import { priceDineInOrder, placeDineInOrder } from "@/app/admin/_actions/dine-in-orders";
+import { MenuBrowser } from "./MenuBrowser";
+import { TablePicker } from "./TablePicker";
+import { Sheet, StepButton, StrandedNotice, type Attempt } from "./pad-ui";
 
 /**
  * The waiter's order pad.
@@ -18,9 +23,10 @@ import { priceDineInOrder, placeDineInOrder } from "@/app/admin/_actions/dine-in
  * room, which is why it departs from the phone-order screen rather than
  * reusing its shape:
  *
- *  - The table number is a screen of its own, not a field in a strip. It is
- *    the one fact that cannot be wrong, and on the floor it is always known
- *    before a single dish is.
+ *  - The table is a screen of its own, not a field in a strip. It is the one
+ *    fact that cannot be wrong, and on the floor it is always known before a
+ *    single dish is. It is tapped from the branch’s real tables rather than
+ *    typed, so the ticket can only ever carry a name the kitchen knows.
  *  - Dishes are full-width rows, one or two columns, not a four-up grid of
  *    small cards. A mis-tap that sends the wrong dish to the kitchen costs
  *    far more than a scroll.
@@ -47,31 +53,29 @@ type Line = {
   notes: string;
 };
 
-/** A send whose outcome we never learned, and what it was sent with. */
-type Attempt = { sig: string; table: string; items: number };
-
 type Props = {
   location: { id: string; slug: string; name: string };
   locations: { id: string; slug: string; name: string }[];
   menu: OrderingMenu;
+  /** The branch’s own tables. The only names this pad will put on a ticket. */
+  tables: FloorTable[];
   takenBy: string;
 };
 
-const ALL = "__all__";
-const MAX_TABLE_LENGTH = 16;
-
-export function DineInPad({ location, locations, menu, takenBy }: Props) {
+export function DineInPad({ location, locations, menu, tables, takenBy }: Props) {
   // ---- The table -----------------------------------------------------------
-  const [table, setTable] = useState("");
-  const [seated, setSeated] = useState(false);
+  // Null until one is tapped. The whole object and not just its name: the
+  // name is what goes on the ticket, the id is what identifies the table.
+  const [table, setTable] = useState<FloorTable | null>(null);
 
   // ---- The order -----------------------------------------------------------
   const [lines, setLines] = useState<Line[]>([]);
-  const [category, setCategory] = useState<string>(ALL);
-  const [query, setQuery] = useState("");
-  const [choosing, setChoosing] = useState<OrderMenuItem | null>(null);
   const [notes, setNotes] = useState("");
   const [reviewing, setReviewing] = useState(false);
+  // MenuBrowser keeps its own search and course inside it, which is right
+  // until "Next table" has to forget them too. Remounting it is the only
+  // honest reset: reaching in to clear its state would make it ours again.
+  const [browserKey, setBrowserKey] = useState(0);
 
   // The last server price and the lines it was for. "Still pricing" is the gap
   // between the two, derived rather than stored.
@@ -110,18 +114,6 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
   // useTransition's flag lands a tick after the click. A second tap inside
   // that tick would start a second send, so the guard is a ref, not state.
   const sending = useRef(false);
-
-  const items = useMemo(() => menu.categories.flatMap((c) => c.items), [menu]);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (q.length >= 2) {
-      const words = q.split(/\s+/);
-      return items.filter((i) => words.every((w) => i.name.toLowerCase().includes(w)));
-    }
-    if (category === ALL) return items;
-    return menu.categories.find((c) => c.id === category)?.items ?? [];
-  }, [items, menu, query, category]);
 
   const wire: CartLineInput[] = useMemo(
     () =>
@@ -177,15 +169,6 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
       if (i >= 0) return prev.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
       return [...prev, { id: crypto.randomUUID(), sig, item, modifiers, qty: 1, notes: "" }];
     });
-    setChoosing(null);
-  }
-
-  function pick(item: OrderMenuItem) {
-    if (locked) return;
-    // A dish with a size or a choice of meat cannot go on a ticket without it.
-    const required = item.modifierGroups.filter((g) => g.minSelect > 0);
-    if (required.length === 0) add(item);
-    else setChoosing(item);
   }
 
   function setQty(id: string, qty: number) {
@@ -200,7 +183,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
 
   // ---- Sending -------------------------------------------------------------
   /** Everything the key would stand for. Compared against a frozen attempt. */
-  const payloadSig = JSON.stringify({ table: table.trim(), lines: wire, notes: notes.trim() });
+  const payloadSig = JSON.stringify({ table: table?.id ?? "", lines: wire, notes: notes.trim() });
   /** An unknown outcome, and the order has changed since. Nobody may send. */
   const strandedByEdit = unresolvedAttempt !== null && unresolvedAttempt.sig !== payloadSig;
   /**
@@ -214,7 +197,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
   const blocked = strandedByEdit || strandedStuck;
 
   /** Enough on screen to be worth sending, whatever the stranded state says. */
-  const readyToSend = !pending && !pricing && lines.length > 0 && table.trim().length > 0 && price?.ok === true;
+  const readyToSend = !pending && !pricing && lines.length > 0 && table !== null && price?.ok === true;
   const canSend = readyToSend && !blocked;
 
   /**
@@ -233,14 +216,16 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
       setStrandedStuck(false);
       attemptKey.current = crypto.randomUUID();
     }
-    const attempt: Attempt = { sig: payloadSig, table: table.trim(), items: itemCount };
+    const attempt: Attempt = { sig: payloadSig, table: table?.name ?? "", items: itemCount };
     setError(null);
     startTransition(async () => {
       try {
         const r = await placeDineInOrder({
           locationId: location.id,
           locationSlug: location.slug,
-          tableNumber: table.trim(),
+          // The branch’s own name for the table, which is what the server
+          // already prints as "Table {name}" on the kitchen ticket.
+          tableNumber: table?.name ?? "",
           lines: wire,
           notes: notes.trim() || undefined,
           idempotencyKey: attemptKey.current,
@@ -296,13 +281,10 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
     // have closed it already; from the sheet itself it survived the reset and
     // reopened, empty, over the next table's menu.
     setReviewing(false);
-    setTable("");
-    setSeated(false);
+    setTable(null);
     setLines([]);
     setNotes("");
-    setQuery("");
-    setCategory(ALL);
-    setChoosing(null);
+    setBrowserKey((n) => n + 1);
     setPriced({ sig: "", result: null });
   }
 
@@ -313,7 +295,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-sand text-text">
           <Check className="h-7 w-7" strokeWidth={2} />
         </div>
-        <p className="mt-6 text-lg text-body">Table {placed.table}</p>
+        <p className="mt-6 text-lg text-body">{placed.table}</p>
         {placed.dailySeq != null && (
           <p className="font-serif text-6xl leading-none tracking-tight text-text">Order {placed.dailySeq}</p>
         )}
@@ -335,48 +317,30 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
   }
 
   /* ======================= Which table ======================= */
-  if (!seated) {
-    const ready = table.trim().length > 0;
+  if (table === null) {
     return (
-      <div className="mx-auto max-w-sm py-6">
+      <div className="py-2">
         <div className="flex items-baseline justify-between gap-4">
           <h1 className="font-serif text-3xl leading-tight text-text">Which table?</h1>
           <LocationSwitcher locations={locations} current={location.id} />
         </div>
-        <p className="mt-2 text-sm text-body">The order prints in the {location.name} kitchen. Nothing is charged here.</p>
+        <p className="mt-2 mb-5 text-sm text-body">
+          The order prints in the {location.name} kitchen. Nothing is charged here.
+        </p>
 
-        <input
-          value={table}
-          onChange={(e) => setTable(e.target.value.slice(0, MAX_TABLE_LENGTH))}
-          onKeyDown={(e) => { if (e.key === "Enter" && ready) setSeated(true); }}
-          aria-label="Table number"
-          placeholder="—"
-          maxLength={MAX_TABLE_LENGTH}
-          className="mt-7 w-full rounded-lg border border-sand bg-surface px-4 py-5 text-center font-serif text-5xl tabular-nums text-text placeholder:text-body/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-        />
+        {/* Tapped, not typed. The branch’s real tables are the only names the
+            kitchen, the bookings diary and this pad all agree on. */}
+        <TablePicker tables={tables} onPick={setTable} locationName={location.name} />
 
-        <div className="mt-4 grid grid-cols-3 gap-3">
-          {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
-            <KeypadKey key={d} onClick={() => setTable((t) => (t + d).slice(0, MAX_TABLE_LENGTH))}>{d}</KeypadKey>
-          ))}
-          <KeypadKey onClick={() => setTable("")} label="Clear table number">
-            <span className="text-base font-medium text-body">Clear</span>
-          </KeypadKey>
-          <KeypadKey onClick={() => setTable((t) => (t + "0").slice(0, MAX_TABLE_LENGTH))}>0</KeypadKey>
-          <KeypadKey onClick={() => setTable((t) => t.slice(0, -1))} label="Delete last character">
-            <Delete className="h-6 w-6 text-body" strokeWidth={1.75} />
-          </KeypadKey>
-        </div>
-
-        <button
-          type="button"
-          disabled={!ready}
-          onClick={() => setSeated(true)}
-          className="mt-5 w-full rounded-lg bg-text px-6 py-5 text-lg font-medium text-on-dark transition-colors hover:bg-text/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:cursor-not-allowed disabled:bg-sand disabled:text-body/60"
-        >
-          Start order
-        </button>
-        <p className="mt-3 text-center text-xs text-body">Letters are fine — tap the box above to type.</p>
+        {tables.length > 0 && (
+          <p className="mt-5 text-center text-sm text-body">
+            Running a tab across the evening instead?{" "}
+            <Link href="/admin/orders/tables" className="font-medium text-text underline underline-offset-2">
+              Open the floor
+            </Link>
+            .
+          </p>
+        )}
       </div>
     );
   }
@@ -388,82 +352,25 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
       <div className="mb-5 flex items-center justify-between gap-4 border-b border-sand pb-4">
         <div>
           <p className="text-xs uppercase tracking-widest text-body">{location.name}</p>
-          <h1 className="font-serif text-3xl leading-tight text-text">Table {table}</h1>
+          <h1 className="font-serif text-3xl leading-tight text-text">{table.name}</h1>
         </div>
         <button
           type="button"
-          onClick={() => setSeated(false)}
+          onClick={() => setTable(null)}
           disabled={locked}
-          className="rounded-lg border border-sand px-4 py-3 text-base text-body transition-colors hover:bg-sand/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-lg border border-sand px-4 py-3 text-base text-body transition-colors hover:bg-sand/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Change
+          <ArrowLeft className="h-5 w-5" /> Change
         </button>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-body" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && shown[0] && query.trim().length >= 2) { e.preventDefault(); pick(shown[0]); setQuery(""); }
-            if (e.key === "Escape") setQuery("");
-          }}
-          placeholder="Search dishes"
-          autoComplete="off"
-          aria-label="Search dishes"
-          className="w-full rounded-lg border border-sand bg-surface py-4 pl-12 pr-4 text-lg text-text placeholder:text-body/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-        />
-      </div>
-
-      {/* Courses. A scrolling row, because a tablet held upright has no room
-          for a rail down the side. */}
-      <div className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 hide-scrollbar md:-mx-8 md:px-8" role="group" aria-label="Menu sections">
-        <CourseTab active={category === ALL && !query} onClick={() => { setCategory(ALL); setQuery(""); }}>
-          Everything
-        </CourseTab>
-        {menu.categories.map((c) => (
-          <CourseTab key={c.id} active={category === c.id && !query} onClick={() => { setCategory(c.id); setQuery(""); }}>
-            {c.title}
-          </CourseTab>
-        ))}
-      </div>
-
-      {/* Dishes */}
-      {shown.length === 0 ? (
-        <p className="mt-10 text-center text-base text-body">Nothing matches “{query.trim()}”.</p>
-      ) : (
-        <ul className="mt-4 grid gap-2 lg:grid-cols-2">
-          {shown.map((m) => {
-            const onOrder = lines.filter((l) => l.item.id === m.id).reduce((s, l) => s + l.qty, 0);
-            const needsChoice = m.modifierGroups.some((g) => g.minSelect > 0);
-            return (
-              <li key={m.id}>
-                <button
-                  type="button"
-                  onClick={() => pick(m)}
-                  disabled={locked}
-                  className="flex min-h-[4.5rem] w-full items-center gap-4 rounded-lg border border-sand bg-surface px-4 py-3 text-left transition-colors hover:bg-sand/40 active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:scale-[0.995]"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[17px] font-medium leading-snug text-text">{m.name}</span>
-                    <span className="mt-0.5 block text-sm tabular-nums text-body">
-                      {money(m.pricePence)}
-                      {needsChoice && " · choose"}
-                    </span>
-                  </span>
-                  {onOrder > 0 && (
-                    <span className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full bg-text px-2 text-sm font-semibold tabular-nums text-on-dark">
-                      {onOrder}
-                    </span>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <MenuBrowser
+        key={browserKey}
+        menu={menu}
+        disabled={locked}
+        countFor={(itemId) => lines.filter((l) => l.item.id === itemId).reduce((s, l) => s + l.qty, 0)}
+        onPick={add}
+      />
 
       {/* The running order, pinned where a thumb already is. */}
       <div className="sticky bottom-0 -mx-4 mt-5 border-t border-sand bg-surface px-4 py-3 md:-mx-8 md:px-8">
@@ -517,32 +424,8 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
         )}
       </div>
 
-      {/* ---- Choose a size / a choice the ticket cannot do without ---- */}
-      <Sheet
-        open={choosing !== null}
-        onClose={() => setChoosing(null)}
-        title={choosing ? choosing.name : ""}
-      >
-        <div className="grid gap-2 px-4 pb-6 sm:grid-cols-2 md:px-6">
-          {choosing !== null && choosing.modifierGroups
-            .filter((g) => g.minSelect > 0)
-            .flatMap((g) => g.options)
-            .map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                onClick={() => add(choosing, [o])}
-                className="flex min-h-[4rem] items-center justify-between gap-3 rounded-lg border border-sand bg-surface px-4 py-3 text-left text-[17px] font-medium text-text transition-colors hover:bg-sand/40 active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-              >
-                {o.name}
-                {o.priceDeltaPence > 0 && <span className="text-sm font-normal tabular-nums text-body">+{money(o.priceDeltaPence)}</span>}
-              </button>
-            ))}
-        </div>
-      </Sheet>
-
       {/* ---- The order, in full ---- */}
-      <Sheet open={reviewing} onClose={() => setReviewing(false)} title={`Table ${table}`}>
+      <Sheet open={reviewing} onClose={() => setReviewing(false)} title={table.name}>
         <div className="px-4 pb-6 md:px-6">
           {lines.length === 0 ? (
             <p className="py-6 text-base text-body">Nothing on this order yet.</p>
@@ -642,154 +525,5 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
         </div>
       </Sheet>
     </div>
-  );
-}
-
-/* ---------------------------------------------------------------------- */
-
-/**
- * The one dead end the pad cannot resolve on its own: an order that was sent
- * once with no reply. Only a human looking at Live orders knows whether the
- * kitchen has it, so the screen says exactly that and offers the one honest
- * way out rather than guessing on the waiter's behalf.
- */
-function StrandedNotice({
-  attempt,
-  byEdit,
-  sending,
-  canSend,
-  onFound,
-  onSendAnyway,
-  className,
-}: {
-  attempt: Attempt;
-  byEdit: boolean;
-  sending: boolean;
-  canSend: boolean;
-  onFound: () => void;
-  onSendAnyway: () => void;
-  className?: string;
-}) {
-  const action = "flex-1 rounded-lg border border-brass/60 px-4 py-3.5 text-center font-medium transition-colors hover:bg-brass/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-50";
-  return (
-    <div role="alert" className={`rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418] ${className ?? ""}`}>
-      <p>
-        <strong className="font-semibold">Table {attempt.table}</strong> — {attempt.items} item
-        {attempt.items === 1 ? "" : "s"} — was sent and no reply came back.{" "}
-        {byEdit
-          ? "The order has changed since, so sending again could hand back that attempt’s number while these dishes never reach the kitchen."
-          : "Sending it again was refused, which can mean it is already with the kitchen."}
-      </p>
-      <p className="mt-1">
-        Open{" "}
-        <a href="/admin/orders/live" target="_blank" rel="noopener" className="font-medium underline underline-offset-2">
-          Live orders
-        </a>{" "}
-        and look for table {attempt.table}.
-      </p>
-      {/* One tap, one whole outcome. Each button is a claim about what the
-          waiter has just seen, and does everything that claim implies. */}
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-        <button type="button" onClick={onFound} disabled={sending} className={action}>
-          It is there — clear for the next table
-        </button>
-        <button type="button" onClick={onSendAnyway} disabled={sending || !canSend} className={action}>
-          {sending ? "Sending…" : "It is not there — send it now"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function KeypadKey({ children, onClick, label }: { children: React.ReactNode; onClick: () => void; label?: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className="flex h-16 items-center justify-center rounded-lg border border-sand bg-surface text-2xl font-medium tabular-nums text-text transition-colors hover:bg-sand/50 active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-    >
-      {children}
-    </button>
-  );
-}
-
-function CourseTab({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-3 text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass ${
-        active ? "bg-text text-on-dark" : "border border-sand bg-surface text-body hover:bg-sand/50"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function StepButton({ children, onClick, label, disabled }: { children: React.ReactNode; onClick: () => void; label: string; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      className="flex h-12 w-12 items-center justify-center rounded-lg text-body transition-colors hover:bg-sand/60 hover:text-text active:bg-sand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-40"
-    >
-      {children}
-    </button>
-  );
-}
-
-/**
- * A sheet off the bottom edge. Native <dialog> rather than a positioned div:
- * it gets the top layer (so nothing clips it), a focus trap and Escape for
- * free, which a hand-rolled overlay has to earn one bug at a time.
- */
-function Sheet({
-  open,
-  onClose,
-  title,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  children: React.ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
-  }, [open]);
-
-  // The backdrop colour is literal rather than a token: ::backdrop only
-  // inherits custom properties on newer engines, and a tablet on an older one
-  // would get no dim behind the sheet at all.
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      aria-label={title}
-      className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[88vh] w-full max-w-none overflow-y-auto rounded-t-2xl border-t border-sand bg-surface p-0 text-text backdrop:bg-[rgba(43,36,29,0.5)]"
-    >
-      <div className="sticky top-0 flex items-center justify-between gap-4 border-b border-sand bg-surface px-4 py-3 md:px-6">
-        <h2 className="font-serif text-2xl leading-tight text-text">{title}</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="flex h-12 w-12 items-center justify-center rounded-lg text-body transition-colors hover:bg-sand/60 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-        >
-          <X className="h-6 w-6" />
-        </button>
-      </div>
-      {children}
-    </dialog>
   );
 }
