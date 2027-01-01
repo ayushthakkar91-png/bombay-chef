@@ -1,7 +1,7 @@
 import { requireStaff } from "@/lib/auth/dal";
 import { scopedLocationIds, filterScoped } from "@/lib/auth/scope";
 import { listLocations } from "@/lib/repositories/admin-locations";
-import { listOrdersPage, summariseOrders, type OrderFilters as Filters, type PaymentMethod } from "@/lib/repositories/orders";
+import { leavesOutDineIn, listOrdersPage, summariseOrders, type OrderFilters as Filters, type PaymentMethod } from "@/lib/repositories/orders";
 import { type OrderStatus, type Fulfilment } from "@/lib/ordering/constants";
 import { PageHeader } from "@/components/admin/ui";
 import { LocationSwitcher } from "@/components/admin/reservations/LocationSwitcher";
@@ -142,6 +142,13 @@ export default async function OrderHistoryPage({
           {q && (
             <p className="mb-3 text-sm text-body">
               Matching <span className="font-medium text-text">{q}</span>
+            </p>
+          )}
+
+          {leavesOutDineIn(filters.payments) && (
+            <p className="mb-3 text-sm text-body">
+              Dine-in tables are not listed under Cash. They pay at the till and how they paid is not recorded.
+              Clear the payment filter to see them.
             </p>
           )}
 

@@ -7,6 +7,7 @@ import { scopedLocationIds } from "@/lib/auth/scope";
 import { getOrderAdmin, listOrderEvents } from "@/lib/repositories/orders";
 import { ORDER_STATUS_LABEL } from "@/lib/ordering/constants";
 import { money } from "@/lib/format";
+import { DINE_IN_PAYMENT_LABEL } from "@/lib/ordering/dine-in";
 import { PageHeader, Panel } from "@/components/admin/ui";
 import { Badge } from "@/components/admin/primitives";
 import { OrderActions } from "@/components/admin/orders/OrderActions";
@@ -53,6 +54,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const events = await listOrderEvents(order.id);
   const address = addressLines(order.deliveryAddress);
   const back = `/admin/orders/history?loc=${order.locationId}`;
+  // Stored as a cash collection, and it is neither.
+  const dineIn = order.source === "dine_in";
 
   // Everything that moved the total away from the sum of the dishes.
   const adjustments = [
@@ -70,7 +73,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     <>
       <PageHeader
         title={`Order ${order.code}`}
-        description={`${order.placedAt ? at(order.placedAt) : at(order.createdAt)} · ${order.fulfilment}`}
+        description={`${order.placedAt ? at(order.placedAt) : at(order.createdAt)} · ${dineIn ? "dine-in" : order.fulfilment}`}
         actions={
           <div className="flex items-center gap-2">
             <Link
@@ -93,9 +96,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <Badge tone={order.status === "completed" ? "on" : order.status === "cancelled" || order.status === "refunded" ? "off" : "accent"}>
           {ORDER_STATUS_LABEL[order.status]}
         </Badge>
-        {order.paymentMethod === "cash"
-          ? <Badge tone="on">Cash on {order.fulfilment === "delivery" ? "delivery" : "collection"}</Badge>
-          : <Badge>Paid by card</Badge>}
+        {dineIn
+          ? <Badge>Dine-in · {DINE_IN_PAYMENT_LABEL}</Badge>
+          : order.paymentMethod === "cash"
+            ? <Badge tone="on">Cash on {order.fulfilment === "delivery" ? "delivery" : "collection"}</Badge>
+            : <Badge>Paid by card</Badge>}
         {order.scheduledFor && <span className="text-sm text-body">Scheduled for {at(order.scheduledFor)}</span>}
         <div className="ml-auto">
           <OrderActions
@@ -180,12 +185,17 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
           <Panel title="Payment">
             <dl className="divide-y divide-sand text-sm">
-              <Row term="Method" detail={order.paymentMethod === "cash" ? "Cash" : "Card"} />
+              <Row term="Method" detail={dineIn ? DINE_IN_PAYMENT_LABEL : order.paymentMethod === "cash" ? "Cash" : "Card"} />
               {order.payment?.cardLast4 && (
                 <Row term="Card" detail={`${order.payment.cardBrand ?? "Card"} ending ${order.payment.cardLast4}`} />
               )}
-              {order.payment?.status && <Row term="State" detail={order.payment.status} />}
-              {order.paymentMethod === "cash" && (
+              {/* A table's payment row says "succeeded" before any money has changed hands. */}
+              {!dineIn && order.payment?.status && <Row term="State" detail={order.payment.status} />}
+              {dineIn ? (
+                <div className="px-5 py-3 text-sm text-body">
+                  {money(order.totalPence)} is settled at the till. How the table paid is not recorded.
+                </div>
+              ) : order.paymentMethod === "cash" && (
                 <div className="px-5 py-3 text-sm text-[#8a2208]">
                   {money(order.totalPence)} to be collected on {order.fulfilment === "delivery" ? "delivery" : "collection"}.
                 </div>

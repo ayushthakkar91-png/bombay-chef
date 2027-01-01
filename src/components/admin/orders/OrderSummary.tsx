@@ -75,7 +75,7 @@ export function OrderSummary({
               {dineInPence > 0 && (
                 <div className="flex items-center gap-1.5">
                   <span className="h-2 w-2 shrink-0 rounded-full bg-body/30" aria-hidden />
-                  <dt className="text-body">Dine-in, paid at the till</dt>
+                  <dt className="text-body">Dine-in, pays at till</dt>
                   <dd className="font-medium tabular-nums text-text">{gbp(dineInPence)}</dd>
                 </div>
               )}

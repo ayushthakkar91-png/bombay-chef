@@ -9,6 +9,10 @@ export type DineInOrderInput = {
   idempotencyKey: string;
 };
 
+// Neither "cash" nor "collection" is true of a table: it settles at the till, by
+// whichever means, and the app is never told which.
+export const DINE_IN_PAYMENT_LABEL = "Pays at till";
+
 // A ticket prints the table number in a narrow field; anything longer gets cut off.
 const MAX_TABLE_LENGTH = 16;
 

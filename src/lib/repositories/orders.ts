@@ -39,6 +39,8 @@ export type Order = {
   trackToken: string | null;
   placedAt: string | null;
   createdAt: string;
+  /** Only the history and detail reads ask for this; absent on the others. */
+  source?: string;
 };
 
 export type OrderDetail = Order & {
@@ -92,6 +94,7 @@ function map(r: Record<string, unknown>): Order {
     trackToken: (r.track_token as string | null) ?? null,
     placedAt: (r.placed_at as string | null) ?? null,
     createdAt: r.created_at as string,
+    source: r.source as string | undefined,
   };
 }
 
@@ -194,14 +197,30 @@ type AnyQuery = {
   in: (col: string, vals: readonly string[]) => AnyQuery;
   gte: (col: string, v: string) => AnyQuery;
   lt: (col: string, v: string) => AnyQuery;
+  neq: (col: string, v: string) => AnyQuery;
   or: (expr: string) => AnyQuery;
 };
 
-/** The filters, applied identically to the page query and the totals query. */
-function applyOrderFilters<Q extends AnyQuery>(query: Q, f: OrderFilters): Q {
+/**
+ * A table order is stored as "cash" only to mean unpaid, and the totals do not
+ * count it as cash. Listing it under Cash would give a list that adds up to more
+ * than the Cash figure beside it. With Card ticked too nothing is being narrowed
+ * by payment, so tables stay in.
+ */
+export function leavesOutDineIn(payments: PaymentMethod[] | undefined): boolean {
+  return !!payments?.includes("cash") && !payments.includes("card");
+}
+
+/**
+ * The filters, applied identically to the page query and the totals query.
+ * `hasSource` is false on a database without the column, which has no table
+ * orders to leave out.
+ */
+function applyOrderFilters<Q extends AnyQuery>(query: Q, f: OrderFilters, hasSource: boolean): Q {
   let q = query;
   if (f.statuses) q = q.in("status", f.statuses) as Q;
   if (f.payments) q = q.in("payment_method", f.payments) as Q;
+  if (hasSource && leavesOutDineIn(f.payments)) q = q.neq("source", "dine_in") as Q;
   if (f.fulfilments) q = q.in("fulfilment", f.fulfilments) as Q;
   if (f.from) q = q.gte("created_at", dateTimeToInstant(f.from, 0, 0).toISOString()) as Q;
   if (f.to) {
@@ -238,10 +257,16 @@ export async function listOrdersPage(
   if (filtersMatchNothing(opts)) return { orders: [], total: 0 };
   const page = Math.max(1, Math.trunc(opts.page));
   const from = (page - 1) * opts.pageSize;
-  const base = supabase.from("orders").select(SELECT, { count: "exact" }).eq("location_id", locationId);
-  const q = applyOrderFilters(base as unknown as AnyQuery, opts) as unknown as typeof base;
-  const { data, count } = await q.order("created_at", { ascending: false }).range(from, from + opts.pageSize - 1);
-  return { orders: (data as Record<string, unknown>[] | null ?? []).map(map), total: count ?? 0 };
+  const readPage = (hasSource: boolean) => {
+    const columns: string = hasSource ? `${SELECT}, source` : SELECT;
+    const base = supabase.from("orders").select(columns, { count: "exact" }).eq("location_id", locationId);
+    const q = applyOrderFilters(base as unknown as AnyQuery, opts, hasSource) as unknown as typeof base;
+    return q.order("created_at", { ascending: false }).range(from, from + opts.pageSize - 1);
+  };
+  let res = await readPage(true);
+  if (res.error?.code === "42703") res = await readPage(false);
+  const { data, count } = res;
+  return { orders: (data as unknown as Record<string, unknown>[] | null ?? []).map(map), total: count ?? 0 };
 }
 
 /**
@@ -259,13 +284,14 @@ export async function summariseOrders(
   const supabase = await getUserClient();
   if (!supabase) return empty;
   if (filtersMatchNothing(filters)) return empty;
-  const readTotals = (columns: string) => {
+  const readTotals = (hasSource: boolean) => {
+    const columns: string = hasSource ? "total_pence, payment_method, source" : "total_pence, payment_method";
     const base = supabase.from("orders").select(columns).eq("location_id", locationId).limit(20000);
-    return applyOrderFilters(base as unknown as AnyQuery, filters) as unknown as typeof base;
+    return applyOrderFilters(base as unknown as AnyQuery, filters, hasSource) as unknown as typeof base;
   };
-  let res = await readTotals("total_pence, payment_method, source");
+  let res = await readTotals(true);
   // 42703 is "no such column": with no `source` there are no dine-in rows to misfile.
-  if (res.error?.code === "42703") res = await readTotals("total_pence, payment_method");
+  if (res.error?.code === "42703") res = await readTotals(false);
   if (res.error) {
     // Null, not zeros, so the panel can say so while the order list still works.
     console.error("[orders] could not total the history", res.error);
@@ -294,17 +320,21 @@ export async function summariseOrders(
 export async function getOrderAdmin(id: string): Promise<OrderDetail | null> {
   const supabase = await getUserClient();
   if (!supabase) return null;
-  const { data } = await supabase
-    .from("orders")
-    // The money columns the list view has no use for are read here, because
-    // a receipt that does not add up is worse than no receipt.
-    .select(
-      `${SELECT}, loyalty_redeem_pence, loyalty_points_redeemed,` +
-        ` order_items(name, unit_price_pence, qty, modifiers, line_total_pence, notes),` +
-        ` payments(status, method, card_brand, card_last4, provider_payment_intent)`,
-    )
-    .eq("id", id)
-    .maybeSingle();
+  const readOrder = (columns: string) =>
+    supabase
+      .from("orders")
+      // The money columns the list view has no use for are read here, because
+      // a receipt that does not add up is worse than no receipt.
+      .select(
+        `${columns}, loyalty_redeem_pence, loyalty_points_redeemed,` +
+          ` order_items(name, unit_price_pence, qty, modifiers, line_total_pence, notes),` +
+          ` payments(status, method, card_brand, card_last4, provider_payment_intent)`,
+      )
+      .eq("id", id)
+      .maybeSingle();
+  let res = await readOrder(`${SELECT}, source`);
+  if (res.error?.code === "42703") res = await readOrder(SELECT);
+  const { data } = res;
   if (!data) return null;
   return toDetail(data as unknown as Record<string, unknown>);
 }

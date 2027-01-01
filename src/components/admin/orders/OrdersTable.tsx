@@ -9,6 +9,7 @@ import { Badge, EmptyState } from "@/components/admin/primitives";
 import { Td, Th } from "@/components/admin/ui";
 
 import { money } from "@/lib/format";
+import { DINE_IN_PAYMENT_LABEL } from "@/lib/ordering/dine-in";
 
 const TONE: Record<OrderStatus, "neutral" | "on" | "off" | "accent"> = {
   pending_payment: "off",
@@ -134,13 +135,15 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
                         {o.code}
                       </Link>
                       <span className="mt-0.5 flex items-center gap-1.5 text-xs capitalize text-body">
-                        {o.fulfilment}
+                        {o.source === "dine_in" ? "Dine-in" : o.fulfilment}
                         <span className="text-body/50">·</span>
                         {/* Cash is called out because it is money still to be
                             collected at the door, not a payment already taken. */}
-                        {o.paymentMethod === "cash"
-                          ? <span className="font-medium text-[#3a6b2e]">Cash</span>
-                          : <span>Card</span>}
+                        {o.source === "dine_in"
+                          ? <span className="normal-case">{DINE_IN_PAYMENT_LABEL}</span>
+                          : o.paymentMethod === "cash"
+                            ? <span className="font-medium text-[#3a6b2e]">Cash</span>
+                            : <span>Card</span>}
                       </span>
                     </Td>
                     <Td className="align-top text-body">{o.contactName ?? "—"}</Td>
