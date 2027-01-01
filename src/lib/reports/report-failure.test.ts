@@ -10,9 +10,33 @@ const telegram = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/notifications/telegram", () => telegram);
 
-// A database that refuses every order query, so the real summary code throws.
+const world = vi.hoisted(() => ({ database: "refuses" as "refuses" | "missing" | "works", renderThrows: false }));
+
+// The real renderers, with a switch for one of them blowing up.
+vi.mock("@/lib/reports/daily-summary-message", async (original) => {
+  const real = await original<typeof import("@/lib/reports/daily-summary-message")>();
+  return {
+    ...real,
+    renderDailySummary: (s: Parameters<typeof real.renderDailySummary>[0]) => {
+      if (world.renderThrows) throw new Error("bad figure");
+      return real.renderDailySummary(s);
+    },
+  };
+});
+vi.mock("@/lib/reports/weekly-summary-message", async (original) => {
+  const real = await original<typeof import("@/lib/reports/weekly-summary-message")>();
+  return {
+    ...real,
+    renderWeeklySummary: (s: Parameters<typeof real.renderWeeklySummary>[0]) => {
+      if (world.renderThrows) throw new Error("bad figure");
+      return real.renderWeeklySummary(s);
+    },
+  };
+});
+
+// The real summary code over a database that can refuse, be absent, or be empty.
 vi.mock("@/lib/supabase/clients", () => ({
-  getServiceClient: () => ({
+  getServiceClient: () => world.database === "missing" ? null : ({
     from: () => {
       const query = {
         select: () => query,
@@ -20,7 +44,12 @@ vi.mock("@/lib/supabase/clients", () => ({
         gte: () => query,
         lt: () => query,
         limit: () => query,
-        then: (done: (r: unknown) => unknown) => done({ data: null, error: { code: "57014", message: "timeout" } }),
+        then: (done: (r: unknown) => unknown) =>
+          done(
+            world.database === "refuses"
+              ? { data: null, error: { code: "57014", message: "timeout" } }
+              : { data: [], error: null },
+          ),
       };
       return query;
     },
@@ -28,6 +57,7 @@ vi.mock("@/lib/supabase/clients", () => ({
 }));
 
 beforeEach(() => {
+  Object.assign(world, { database: "refuses", renderThrows: false });
   vi.stubEnv("CRON_SECRET", "s");
   vi.spyOn(console, "error").mockImplementation(() => {});
   telegram.sendTelegramMessage.mockClear();
@@ -54,6 +84,35 @@ describe.each([
     expect(text).toContain(heading);
     expect(text).toContain("Could not read the orders, totals not available");
     expect(text).not.toContain("£");
+  });
+
+  const sent = () => telegram.sendTelegramMessage.mock.calls.map(([m]) => m.text);
+
+  it("says so when there is no database to read, and does not call it success", async () => {
+    world.database = "missing";
+    expect((await call(route)).status).toBe(503);
+    expect(sent()).toEqual([expect.stringContaining("Could not read the orders, totals not available")]);
+  });
+
+  it("says so when the report cannot be written out", async () => {
+    Object.assign(world, { database: "works", renderThrows: true });
+    expect((await call(route)).status).toBe(500);
+    expect(sent()).toEqual([expect.stringContaining("totals not available")]);
+  });
+
+  it("says so when Telegram rejects the report itself", async () => {
+    world.database = "works";
+    telegram.sendTelegramMessage.mockRejectedValueOnce(new Error("message is too long"));
+    expect((await call(route)).status).toBe(500);
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]).toContain("The report could not be sent");
+  });
+
+  it("sends only the report when all is well", async () => {
+    world.database = "works";
+    expect((await call(route)).status).toBe(200);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).not.toContain("Could not");
   });
 
   it("still answers 500 when the warning cannot be sent either", async () => {

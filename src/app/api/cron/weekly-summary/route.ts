@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getWeeklySummary } from "@/lib/reports/weekly-summary";
 import { renderWeeklySummary } from "@/lib/reports/weekly-summary-message";
+import { warnNoReport } from "@/lib/reports/report-failure";
 import { isTelegramConfigured, reportsChatId, sendTelegramMessage } from "@/lib/notifications/telegram";
 import { londonDateISO } from "@/lib/reservations/time";
 
@@ -61,26 +62,20 @@ export async function GET(request: Request) {
   }
 
   const todayISO = searchParams.get("date") || londonDateISO(now);
+  const unreadable = "Could not read the orders, totals not available.";
   let summary;
+  let text = "";
   try {
     summary = await getWeeklySummary(todayISO);
+    if (summary) text = renderWeeklySummary(summary);
   } catch (e) {
-    console.error(`[weekly-summary] could not read the orders: ${e instanceof Error ? e.message : String(e)}`);
-    // Said in the chat the report is expected in: a missing message looks the
-    // same as a quiet night, and nobody is watching the logs.
-    const chat = reportsChatId();
-    if (isTelegramConfigured() && chat) {
-      try {
-        await sendTelegramMessage({ chatId: chat, text: "<b>Last week</b>\nCould not read the orders, totals not available." });
-      } catch (sendError) {
-        console.error(`[weekly-summary] could not send the warning: ${sendError instanceof Error ? sendError.message : String(sendError)}`);
-      }
-    }
-    return NextResponse.json({ error: "Couldn't read the orders." }, { status: 500 });
+    await warnNoReport("Last week", unreadable, e);
+    return NextResponse.json({ error: "Couldn't build the summary." }, { status: 500 });
   }
-  if (!summary) return NextResponse.json({ error: "Database not connected." }, { status: 503 });
-
-  const text = renderWeeklySummary(summary);
+  if (!summary) {
+    await warnNoReport("Last week", unreadable, "database not connected");
+    return NextResponse.json({ error: "Database not connected." }, { status: 503 });
+  }
 
   const chatId = reportsChatId();
   if (!isTelegramConfigured() || !chatId) {
@@ -90,7 +85,7 @@ export async function GET(request: Request) {
   try {
     await sendTelegramMessage({ chatId, text });
   } catch (e) {
-    console.error(`[weekly-summary] send failed: ${e instanceof Error ? e.message : String(e)}`);
+    await warnNoReport("Last week", "The report could not be sent.", e);
     return NextResponse.json({ error: "Couldn't send the summary." }, { status: 500 });
   }
 

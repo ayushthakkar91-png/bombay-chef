@@ -37,11 +37,13 @@ export function mondayOnOrBefore(dateISO: string): string {
   return addDays(dateISO, -back);
 }
 
-async function totalsFor(mondayISO: string): Promise<WeekTotals> {
+async function totalsFor(mondayISO: string): Promise<WeekTotals | null> {
   const days = Array.from({ length: 7 }, (_, i) => addDays(mondayISO, i));
-  const summaries = (await Promise.all(days.map((d) => getDailySummary(d)))).filter(
-    (s): s is DailySummary => s !== null,
-  );
+  const read = await Promise.all(days.map((d) => getDailySummary(d)));
+  const summaries = read.filter((s): s is DailySummary => s !== null);
+  // A null day is a database that could not be reached. Totalling the rest
+  // would report its trade as never having happened.
+  if (summaries.length < days.length) return null;
 
   const week: WeekTotals = {
     startISO: mondayISO,
@@ -84,5 +86,5 @@ export async function getWeeklySummary(todayISO: string): Promise<WeeklySummary 
   const weekBefore = addDays(thisMonday, -14);
 
   const [lastWeek, priorWeek] = await Promise.all([totalsFor(lastMonday), totalsFor(weekBefore)]);
-  return { thisWeek: lastWeek, lastWeek: priorWeek };
+  return lastWeek && priorWeek ? { thisWeek: lastWeek, lastWeek: priorWeek } : null;
 }
