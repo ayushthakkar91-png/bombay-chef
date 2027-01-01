@@ -47,6 +47,9 @@ type Line = {
   notes: string;
 };
 
+/** A send whose outcome we never learned, and what it was sent with. */
+type Attempt = { sig: string; table: string; items: number };
+
 type Props = {
   location: { id: string; slug: string; name: string };
   locations: { id: string; slug: string; name: string }[];
@@ -96,10 +99,14 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
    * while the new dishes never reach the kitchen. So that combination is
    * blocked until somebody has looked at Live orders.
    *
+   * It holds the table and the item count AS SENT, not as they are on screen:
+   * the waiter is being told to go and look for a specific order, and after
+   * they correct the table from 12 to 14 the thing to look for is still 12.
+   *
    * The ref is what the async send reads; the state is what the screen reads.
    */
-  const unresolved = useRef<string | null>(null);
-  const [unresolvedSig, setUnresolvedSig] = useState<string | null>(null);
+  const unresolved = useRef<Attempt | null>(null);
+  const [unresolvedAttempt, setUnresolvedAttempt] = useState<Attempt | null>(null);
   // useTransition's flag lands a tick after the click. A second tap inside
   // that tick would start a second send, so the guard is a ref, not state.
   const sending = useRef(false);
@@ -195,7 +202,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
   /** Everything the key would stand for. Compared against a frozen attempt. */
   const payloadSig = JSON.stringify({ table: table.trim(), lines: wire, notes: notes.trim() });
   /** An unknown outcome, and the order has changed since. Nobody may send. */
-  const strandedByEdit = unresolvedSig !== null && unresolvedSig !== payloadSig;
+  const strandedByEdit = unresolvedAttempt !== null && unresolvedAttempt.sig !== payloadSig;
   /**
    * An unknown outcome whose retry the server then refused. That answer is
    * ambiguous in exactly the wrong way: it means either the first request is
@@ -206,13 +213,27 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
   const [strandedStuck, setStrandedStuck] = useState(false);
   const blocked = strandedByEdit || strandedStuck;
 
-  const canSend =
-    !pending && !pricing && !blocked && lines.length > 0 && table.trim().length > 0 && price?.ok === true;
+  /** Enough on screen to be worth sending, whatever the stranded state says. */
+  const readyToSend = !pending && !pricing && lines.length > 0 && table.trim().length > 0 && price?.ok === true;
+  const canSend = readyToSend && !blocked;
 
-  function send() {
-    if (sending.current || !canSend) return;
+  /**
+   * `override` is the waiter telling us the earlier attempt is not in Live
+   * orders. It clears the freeze and mints a key in the same breath as the
+   * send, so one tap is one whole action — an unlock that leaves a second tap
+   * implied is how somebody walks away from a kitchen that got nothing.
+   */
+  function send(override = false) {
+    if (sending.current) return;
+    if (override ? !readyToSend : !canSend) return;
     sending.current = true;
-    const sig = payloadSig;
+    if (override) {
+      unresolved.current = null;
+      setUnresolvedAttempt(null);
+      setStrandedStuck(false);
+      attemptKey.current = crypto.randomUUID();
+    }
+    const attempt: Attempt = { sig: payloadSig, table: table.trim(), items: itemCount };
     setError(null);
     startTransition(async () => {
       try {
@@ -226,9 +247,10 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
         });
         if (r.ok) {
           unresolved.current = null;
-          setUnresolvedSig(null);
+          setUnresolvedAttempt(null);
+          setStrandedStuck(false);
           setReviewing(false);
-          setPlaced({ ...r, table: table.trim() });
+          setPlaced({ ...r, table: attempt.table });
         } else {
           setError(r.error);
           // The server answered, so nothing of ours is live in the kitchen —
@@ -247,8 +269,8 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
         // The tablet lost the room's wifi part-way through. We do not know
         // whether the kitchen got it, which is a different thing from knowing
         // it did not: freeze the key and what it was sent with.
-        unresolved.current = sig;
-        setUnresolvedSig(sig);
+        unresolved.current = attempt;
+        setUnresolvedAttempt(attempt);
         setError("Could not reach the kitchen. Tap send again — the same order will not be sent twice.");
       } finally {
         sending.current = false;
@@ -256,25 +278,14 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
     });
   }
 
-  /**
-   * The escape from a stranded attempt, and the only one: the waiter has gone
-   * and looked at Live orders. Nothing here can check for them — the lost
-   * reply is exactly the information we do not have.
-   */
-  function sendAsNewOrder() {
-    unresolved.current = null;
-    setUnresolvedSig(null);
-    setStrandedStuck(false);
-    attemptKey.current = crypto.randomUUID();
-    setError(null);
-  }
-
   /** A second round for the same table is deliberately a new order and a new
-   *  ticket, so everything resets — including the table. */
+   *  ticket, so everything resets — including the table. It is also the exit
+   *  from a stranded attempt the waiter has found in Live orders: that order
+   *  is with the kitchen, so this pad's work on it is done. */
   function nextTable() {
     attemptKey.current = crypto.randomUUID();
     unresolved.current = null;
-    setUnresolvedSig(null);
+    setUnresolvedAttempt(null);
     setStrandedStuck(false);
     setPlaced(null);
     setError(null);
@@ -454,7 +465,9 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
             {error}
           </p>
         )}
-        {blocked && <StrandedNotice table={table} byEdit={strandedByEdit} onNewOrder={sendAsNewOrder} className="mb-3" />}
+        {blocked && unresolvedAttempt && (
+          <StrandedNotice attempt={unresolvedAttempt} byEdit={strandedByEdit} sending={pending} canSend={readyToSend} onFound={nextTable} onSendAnyway={() => send(true)} className="mb-3" />
+        )}
         {priceUnavailable && (
           <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
             <span>The total could not be worked out.</span>
@@ -484,7 +497,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
 
           <button
             type="button"
-            onClick={send}
+            onClick={() => send()}
             disabled={!canSend}
             aria-busy={pending}
             className="shrink-0 rounded-lg bg-primary px-7 py-5 text-lg font-medium text-on-dark transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:bg-sand disabled:text-body/70"
@@ -597,8 +610,8 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
               </button>
             </div>
           )}
-          {blocked ? (
-            <StrandedNotice table={table} byEdit={strandedByEdit} onNewOrder={sendAsNewOrder} className="mt-4" />
+          {blocked && unresolvedAttempt ? (
+            <StrandedNotice attempt={unresolvedAttempt} byEdit={strandedByEdit} sending={pending} canSend={readyToSend} onFound={nextTable} onSendAnyway={() => send(true)} className="mt-4" />
           ) : (
             error && (
               <p role="alert" className="mt-4 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
@@ -609,7 +622,7 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
 
           <button
             type="button"
-            onClick={send}
+            onClick={() => send()}
             disabled={!canSend}
             aria-busy={pending}
             className="mt-5 w-full rounded-lg bg-primary px-6 py-5 text-lg font-medium text-on-dark transition-colors hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:bg-sand disabled:text-body/70"
@@ -634,32 +647,49 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
  * way out rather than guessing on the waiter's behalf.
  */
 function StrandedNotice({
-  table,
+  attempt,
   byEdit,
-  onNewOrder,
+  sending,
+  canSend,
+  onFound,
+  onSendAnyway,
   className,
 }: {
-  table: string;
+  attempt: Attempt;
   byEdit: boolean;
-  onNewOrder: () => void;
+  sending: boolean;
+  canSend: boolean;
+  onFound: () => void;
+  onSendAnyway: () => void;
   className?: string;
 }) {
+  const action = "flex-1 rounded-lg border border-brass/60 px-4 py-3.5 text-center font-medium transition-colors hover:bg-brass/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:cursor-not-allowed disabled:opacity-50";
   return (
     <div role="alert" className={`rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418] ${className ?? ""}`}>
       <p>
-        Table {table} was sent once and no reply came back.{" "}
+        <strong className="font-semibold">Table {attempt.table}</strong> — {attempt.items} item
+        {attempt.items === 1 ? "" : "s"} — was sent and no reply came back.{" "}
         {byEdit
-          ? "The order has changed since, so sending again could hand you the earlier order’s number while these dishes never reach the kitchen."
-          : "Sending it again was refused, which means it may already be with the kitchen."}{" "}
-        Check Live orders first.
+          ? "The order has changed since, so sending again could hand back that attempt’s number while these dishes never reach the kitchen."
+          : "Sending it again was refused, which can mean it is already with the kitchen."}
       </p>
-      <button
-        type="button"
-        onClick={onNewOrder}
-        className="mt-2 rounded-lg border border-brass/60 px-4 py-2.5 font-medium transition-colors hover:bg-brass/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-      >
-        It is not there — send this as a new order
-      </button>
+      <p className="mt-1">
+        Open{" "}
+        <a href="/admin/orders/live" target="_blank" rel="noopener" className="font-medium underline underline-offset-2">
+          Live orders
+        </a>{" "}
+        and look for table {attempt.table}.
+      </p>
+      {/* One tap, one whole outcome. Each button is a claim about what the
+          waiter has just seen, and does everything that claim implies. */}
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <button type="button" onClick={onFound} disabled={sending} className={action}>
+          It is there — clear for the next table
+        </button>
+        <button type="button" onClick={onSendAnyway} disabled={sending || !canSend} className={action}>
+          {sending ? "Sending…" : "It is not there — send it now"}
+        </button>
+      </div>
     </div>
   );
 }
