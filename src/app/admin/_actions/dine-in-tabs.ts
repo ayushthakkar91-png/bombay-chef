@@ -18,8 +18,15 @@ import { money } from "@/lib/format";
  * fact, so every write checks it rather than trusting the screen.
  */
 
-type Fail = { ok: false; error: string };
+type Fail = { ok: false; error: string; code?: "kitchen_not_told" };
 const fail = (error: string): Fail => ({ ok: false, error });
+/**
+ * The one failure a waiter must not skim past: the bill is right but the
+ * kitchen is still cooking a cancelled dish. The screen decides how loud to
+ * be from this code, never from the wording — a reworded sentence would
+ * otherwise silently downgrade the most important alert on the floor.
+ */
+const kitchenNotTold = (error: string): Fail => ({ ok: false, error, code: "kitchen_not_told" });
 
 /** Opens the table's tab, or hands back the one already open on it. */
 export async function openTab(input: { locationId: string; tableId: string }): Promise<{ ok: true; tabId: string } | Fail> {
@@ -254,10 +261,10 @@ export async function voidTabItem(input: { lineId: string; locationId: string })
         // The line is cancelled either way. Losing the message must not leave
         // the bill wrong too, so this is logged and not thrown.
         console.error("[tab] could not tell the kitchen about a cancellation", e);
-        return fail("Cancelled on the bill, but the kitchen was NOT told. Go and tell them.");
+        return kitchenNotTold("Cancelled on the bill, but the kitchen was NOT told. Go and tell them.");
       }
     } else {
-      return fail("Cancelled on the bill, but the kitchen was NOT told. Go and tell them.");
+      return kitchenNotTold("Cancelled on the bill, but the kitchen was NOT told. Go and tell them.");
     }
   }
 

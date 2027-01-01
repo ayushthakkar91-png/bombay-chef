@@ -302,7 +302,7 @@ export function TableTab({
         // The one failure that is not really a failure: the bill is right,
         // the kitchen is not. The distinguishing phrase comes straight from
         // the action, which has no other way to say "this needs a human".
-        if (!r.ok && r.error.includes("NOT told")) setUntold({ qty: line.qty, name: line.name });
+        if (!r.ok && r.code === "kitchen_not_told") setUntold({ qty: line.qty, name: line.name });
         else if (!r.ok) setError(r.error);
       } catch {
         setError(`${line.name} may not have been cancelled. Reload this table and check.`);
