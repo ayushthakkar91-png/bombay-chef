@@ -47,3 +47,4 @@ next-env.d.ts
 # one-off probe scripts written by review agents
 .probe.mjs
 .*.mjs
+.superpowers/
