@@ -24,7 +24,12 @@ import { pricePhoneOrder, placePhoneOrder, lookupPhoneCustomer } from "@/app/adm
  */
 
 type Line = {
-  key: string;
+  /** Unique per line, so two of the same dish stay two separate lines. */
+  id: string;
+  /** Dish + options. Only decides whether a NEW tap merges into this line —
+   *  never used to find a line to change. One field doing both jobs meant a
+   *  note typed on one korma landed on every other korma too. */
+  sig: string;
   item: OrderMenuItem;
   modifiers: OrderModifier[];
   qty: number;
@@ -152,11 +157,11 @@ export function PhoneOrderForm({ location, menu, takenBy }: Props) {
 
   // ---- Adding dishes -------------------------------------------------------
   function add(item: OrderMenuItem, modifiers: OrderModifier[] = []) {
-    const key = item.id + "|" + modifiers.map((m) => m.id).join(",");
+    const sig = item.id + "|" + modifiers.map((m) => m.id).join(",");
     setLines((prev) => {
-      const i = prev.findIndex((l) => l.key === key && !l.notes);
+      const i = prev.findIndex((l) => l.sig === sig && !l.notes);
       if (i >= 0) return prev.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
-      return [...prev, { key, item, modifiers, qty: 1, notes: "" }];
+      return [...prev, { id: crypto.randomUUID(), sig, item, modifiers, qty: 1, notes: "" }];
     });
     setQuery("");
     setChoosing(null);
@@ -170,8 +175,8 @@ export function PhoneOrderForm({ location, menu, takenBy }: Props) {
     else setChoosing(item);
   }
 
-  function setQty(key: string, qty: number) {
-    setLines((prev) => (qty <= 0 ? prev.filter((l) => l.key !== key) : prev.map((l) => (l.key === key ? { ...l, qty } : l))));
+  function setQty(id: string, qty: number) {
+    setLines((prev) => (qty <= 0 ? prev.filter((l) => l.id !== id) : prev.map((l) => (l.id === id ? { ...l, qty } : l))));
   }
 
   // ---- Placing -------------------------------------------------------------
@@ -347,19 +352,19 @@ export function PhoneOrderForm({ location, menu, takenBy }: Props) {
           ) : (
             <ul className="divide-y divide-sand">
               {lines.map((l) => (
-                <li key={l.key} className="flex items-center gap-2 px-3 py-2">
+                <li key={l.id} className="flex items-center gap-2 px-3 py-2">
                   <div className="inline-flex items-center rounded-md border border-sand">
-                    <button type="button" aria-label="Fewer" onClick={() => setQty(l.key, l.qty - 1)} className="px-2 py-1.5 text-body hover:bg-sand/50"><Minus className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label="Fewer" onClick={() => setQty(l.id, l.qty - 1)} className="px-2 py-1.5 text-body hover:bg-sand/50"><Minus className="h-3.5 w-3.5" /></button>
                     <span className="w-6 text-center text-sm font-semibold">{l.qty}</span>
-                    <button type="button" aria-label="More" onClick={() => setQty(l.key, l.qty + 1)} className="px-2 py-1.5 text-body hover:bg-sand/50"><Plus className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label="More" onClick={() => setQty(l.id, l.qty + 1)} className="px-2 py-1.5 text-body hover:bg-sand/50"><Plus className="h-3.5 w-3.5" /></button>
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{l.item.name}{l.modifiers.length > 0 && <span className="ml-1 font-normal text-body">· {l.modifiers.map((m) => m.name).join(", ")}</span>}</p>
                     <input className="w-full bg-transparent text-xs text-body placeholder:text-body/40 focus:outline-none" placeholder="note: no onions, extra hot…"
-                      value={l.notes} onChange={(e) => setLines((prev) => prev.map((x) => (x.key === l.key ? { ...x, notes: e.target.value } : x)))} />
+                      value={l.notes} onChange={(e) => setLines((prev) => prev.map((x) => (x.id === l.id ? { ...x, notes: e.target.value } : x)))} />
                   </div>
                   <span className="w-14 text-right text-sm">{money((l.item.pricePence + l.modifiers.reduce((s, m) => s + m.priceDeltaPence, 0)) * l.qty)}</span>
-                  <button type="button" aria-label="Remove" onClick={() => setQty(l.key, 0)} className="p-1 text-body hover:text-primary"><Trash2 className="h-4 w-4" /></button>
+                  <button type="button" aria-label="Remove" onClick={() => setQty(l.id, 0)} className="p-1 text-body hover:text-primary"><Trash2 className="h-4 w-4" /></button>
                 </li>
               ))}
             </ul>
