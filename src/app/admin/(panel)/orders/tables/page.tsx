@@ -35,7 +35,7 @@ export default async function FloorPage({
   // this says "may take them here".
   await requireRole("staff", location.id);
 
-  const tables = await getFloor(location.id);
+  const floor = await getFloor(location.id);
 
   return (
     <>
@@ -43,15 +43,18 @@ export default async function FloorPage({
         title="Tables"
         actions={<LocationSwitcher locations={scoped} current={location.id} />}
       />
-      {tables === null ? (
-        <p className="text-base text-body">The floor could not be loaded. Reload the page.</p>
+      {floor === null ? (
+        <p role="alert" className="rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-base text-[#6b5418]">
+          The floor could not be loaded. Reload the page — this is the database, not the tables.
+        </p>
       ) : (
         <FloorMap
           // Keyed on the branch. Switching branches only changes a search
           // param, so React would otherwise keep one branch's floor mounted
           // with the other branch's in-flight "opening" state on it.
           key={location.id}
-          tables={tables}
+          tables={floor.tables}
+          tabsReadable={floor.tabsReadable}
           locationId={location.id}
           locationName={location.name}
         />

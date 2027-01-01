@@ -9,7 +9,7 @@ import type { Tab, TabLine } from "@/lib/repositories/dine-in-tabs";
 import { money } from "@/lib/format";
 import { Spinner } from "@/components/admin/primitives";
 import { MenuBrowser } from "./MenuBrowser";
-import { Sheet, StepButton, StrandedNotice, type Attempt } from "./pad-ui";
+import { Sheet, StepButton, type Attempt } from "./pad-ui";
 import { addTabItem, closeTab, sendRound, updateTabItem, voidTabItem } from "@/app/admin/_actions/dine-in-tabs";
 
 /**
@@ -130,88 +130,51 @@ export function TableTab({
   /* ---- Sending ----------------------------------------------------------- */
 
   /**
-   * One key per attempt, exactly as the order pad does it. A double-tap sends
-   * the same key and the server hands back the one order; a new attempt after
-   * a failure the server answered needs a new key, or the server would reply
-   * "already placed" about an order that never was.
+   * No idempotency key is minted here any more.
+   *
+   * A key minted on this tablet could only ever protect this tablet. Two
+   * waiters with table 6 open both tapping Send produced two different keys,
+   * so the orders table took both: two kitchen tickets, the food cooked
+   * twice, two totals in the reports against a tab that counts it once.
+   *
+   * The server now derives the key from the tab and the exact set of lines
+   * going out, so both tablets produce the SAME key and land on one order.
+   * That also makes a retry safe by construction: the same dishes hash to
+   * the same key, so tapping Send again after a lost reply can only hand
+   * back the order that already exists. The screen still says when an
+   * outcome is unknown, because it is — it no longer has to stop the waiter.
    */
-  const attemptKey = useRef<string>(crypto.randomUUID());
-  /**
-   * Set when a send's outcome is UNKNOWN — the request left and no reply came
-   * back. The key is then frozen: the server may still be finishing that
-   * request, and a fresh key would print a second ticket.
-   */
-  const unresolved = useRef<Attempt | null>(null);
-  const [unresolvedAttempt, setUnresolvedAttempt] = useState<Attempt | null>(null);
-  const [strandedStuck, setStrandedStuck] = useState(false);
   // useTransition's flag lands a tick after the click. A second tap inside
   // that tick would start a second send, so the guard is a ref, not state.
   const sendGuard = useRef(false);
+  /** A send whose reply never came back, and what it was sent with. */
+  const [unresolvedAttempt, setUnresolvedAttempt] = useState<Attempt | null>(null);
 
-  /**
-   * Everything the frozen key would stand for. The server picks the round's
-   * lines itself, so this is what is unsent ON SCREEN — if that set has moved
-   * on since the stranded attempt, re-sending the frozen key would hand back
-   * the old order's number while these dishes never reach the kitchen.
-   */
   const sendSig = JSON.stringify(unsent.map((l) => [l.id, l.qty, l.notes ?? ""]));
-  const strandedByEdit = unresolvedAttempt !== null && unresolvedAttempt.sig !== sendSig;
-  const blocked = strandedByEdit || strandedStuck;
+  /** The round has moved on since that attempt, so Send means something new. */
+  const attemptIsStale = unresolvedAttempt !== null && unresolvedAttempt.sig !== sendSig;
 
-  const readyToSend = !sending && !saving && unsent.length > 0;
-  const canSend = readyToSend && !blocked;
+  const canSend = !sending && !saving && unsent.length > 0;
 
-  function send(override = false) {
+  function send() {
     if (sendGuard.current) return;
-    if (override ? !readyToSend : !canSend) return;
+    if (!canSend) return;
     sendGuard.current = true;
-    if (override) {
-      // The waiter has looked in Live orders and the earlier attempt is not
-      // there. Clearing the freeze and minting the key in the same breath as
-      // the send keeps it one action — an unlock that leaves a second tap
-      // implied is how somebody walks away from a kitchen that got nothing.
-      unresolved.current = null;
-      setUnresolvedAttempt(null);
-      setStrandedStuck(false);
-      attemptKey.current = crypto.randomUUID();
-    }
     const attempt: Attempt = { sig: sendSig, table: tab.tableName, items: unsent.reduce((s, l) => s + l.qty, 0) };
     setError(null);
     startSend(async () => {
       try {
-        const r = await sendRound({
-          tabId: tab.id,
-          locationId: location.id,
-          locationSlug: location.slug,
-          idempotencyKey: attemptKey.current,
-        });
-        if (r.ok) {
-          unresolved.current = null;
-          setUnresolvedAttempt(null);
-          setStrandedStuck(false);
-          // A fresh key for the next round: this one is spent on an order
-          // that exists, and reusing it would hand that order back again.
-          attemptKey.current = crypto.randomUUID();
-          router.refresh();
-        } else {
-          setError(r.error);
-          // The server answered, so nothing of ours is live in the kitchen,
-          // and a fresh key is what makes "try again" a real retry rather
-          // than a replay of the answer just given. Unless an earlier
-          // attempt's outcome is still unknown: then this failure can be the
-          // server refusing a key whose first request has not finished, and a
-          // fresh key would be the duplicate ticket the key exists to prevent.
-          if (unresolved.current === null) attemptKey.current = crypto.randomUUID();
-          else setStrandedStuck(true);
-          router.refresh();
-        }
+        const r = await sendRound({ tabId: tab.id, locationId: location.id, locationSlug: location.slug });
+        if (r.ok) setUnresolvedAttempt(null);
+        else setError(r.error);
+        router.refresh();
       } catch {
         // The tablet lost the room's wifi part-way through. We do not know
-        // whether the kitchen got it, which is a different thing from knowing
-        // it did not: freeze the key and what it was sent with.
-        unresolved.current = attempt;
+        // whether the kitchen got it, which is a different thing from
+        // knowing it did not. Say so, and leave Send usable: the key follows
+        // the dishes, so a second tap cannot become a second ticket.
         setUnresolvedAttempt(attempt);
-        setError("Could not reach the kitchen. Tap send again — the same round will not be sent twice.");
+        setError(null);
       } finally {
         sendGuard.current = false;
       }
@@ -300,8 +263,12 @@ export function TableTab({
       try {
         const r = await voidTabItem({ lineId: line.id, locationId: location.id });
         // The one failure that is not really a failure: the bill is right,
-        // the kitchen is not. The distinguishing phrase comes straight from
-        // the action, which has no other way to say "this needs a human".
+        // the kitchen is not. Matched on the code, never on the wording — a
+        // reworded sentence must not be able to downgrade the loudest alert
+        // on the floor to an ordinary error. A second tap on an already
+        // cancelled line comes back with this same code while the kitchen
+        // still does not know, so the alarm returns instead of reading as
+        // "handled".
         if (!r.ok && r.code === "kitchen_not_told") setUntold({ qty: line.qty, name: line.name });
         else if (!r.ok) setError(r.error);
       } catch {
@@ -395,7 +362,7 @@ export function TableTab({
         </div>
       )}
 
-      {error && !blocked && (
+      {error && (
         <p role="alert" className="mb-5 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-base text-[#6b5418]">
           {error}
         </p>
@@ -484,27 +451,26 @@ export function TableTab({
 
       {/* ---- Pinned where a thumb already is ---- */}
       <div className="sticky bottom-0 -mx-4 mt-6 border-t border-sand bg-surface px-4 py-3 md:-mx-8 md:px-8">
-        {blocked && unresolvedAttempt && (
-          <StrandedNotice
-            attempt={unresolvedAttempt}
-            byEdit={strandedByEdit}
-            sending={sending}
-            canSend={readyToSend}
-            foundLabel="It is there — reload this table"
-            onFound={() => {
-              unresolved.current = null;
-              setUnresolvedAttempt(null);
-              setStrandedStuck(false);
-              // The outcome is no longer unknown: a human has seen the order.
-              // The spent key stays spent, and the reloaded tab shows which
-              // lines that round actually carried.
-              attemptKey.current = crypto.randomUUID();
-              setError(null);
-              router.refresh();
-            }}
-            onSendAnyway={() => send(true)}
-            className="mb-3"
-          />
+        {/* A reply that never arrived. Unlike the one-shot pad this is not a
+            dead end: the round is identified by its own dishes, so the worst
+            a second tap can do is hand back the order that already exists. */}
+        {unresolvedAttempt && (
+          <div role="alert" className="mb-3 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-sm text-[#6b5418]">
+            <p>
+              <strong className="font-semibold">{unresolvedAttempt.table}</strong> — {unresolvedAttempt.items} item
+              {unresolvedAttempt.items === 1 ? "" : "s"} — was sent and no reply came back.{" "}
+              {attemptIsStale
+                ? "The round has changed since, so Send now sends the dishes below. Check Live orders for that earlier one."
+                : "Tap Send again — a round is named by its own dishes, so the kitchen cannot be given it twice."}
+            </p>
+            <p className="mt-1">
+              Or open{" "}
+              <a href="/admin/orders/live" target="_blank" rel="noopener" className="font-medium underline underline-offset-2">
+                Live orders
+              </a>{" "}
+              and look for {unresolvedAttempt.table}.
+            </p>
+          </div>
         )}
         <div className="flex items-center gap-3">
           <button
@@ -636,7 +602,15 @@ function SentRow({ line, busy, onCancel }: { line: TabLine; busy: boolean; onCan
           <span className="block text-sm text-body">{line.modifiers.map((m) => m.name).join(", ")}</span>
         )}
         {line.notes && <span className="block text-sm italic text-body">{line.notes}</span>}
-        {voided && <span className="mt-1 block text-sm font-medium text-[#6b5418]">Cancelled · kitchen told</span>}
+        {voided && (
+          // “Told” is a claim about a message that may never have gone, so it
+          // is made only from the timestamp that proves it. With no proof
+          // the row says it was cancelled and nothing more; the banner
+          // above, not this line, is what sends somebody to the pass.
+          <span className="mt-1 block text-sm font-medium text-[#6b5418]">
+            {line.voidNotifiedAt ? "Cancelled · kitchen told" : "Cancelled"}
+          </span>
+        )}
       </span>
       <span className={`shrink-0 text-base tabular-nums ${voided ? "text-body line-through" : "text-text"}`}>
         {money(line.unitPence * line.qty)}

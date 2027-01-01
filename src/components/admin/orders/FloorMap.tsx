@@ -22,10 +22,13 @@ import { openTab } from "@/app/admin/_actions/dine-in-tabs";
  */
 export function FloorMap({
   tables,
+  tabsReadable,
   locationId,
   locationName,
 }: {
   tables: FloorTable[];
+  /** False when the tables read but their open tabs did not. */
+  tabsReadable: boolean;
   locationId: string;
   locationName: string;
 }) {
@@ -72,7 +75,16 @@ export function FloorMap({
 
   return (
     <div>
-      {tables.length > 0 && (
+      {/* Tables without their tabs. Every square would otherwise read as
+          free on a floor that is full, which is worse than saying nothing. */}
+      {!tabsReadable && (
+        <p role="alert" className="mb-5 rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-base text-[#6b5418]">
+          What is open on these tables could not be read, so every square below shows as free. Reload before
+          trusting it.
+        </p>
+      )}
+
+      {tabsReadable && tables.length > 0 && (
         <p className="mb-5 text-base text-body">
           {openTables.length === 0 ? (
             <>Every table at {locationName} is free.</>

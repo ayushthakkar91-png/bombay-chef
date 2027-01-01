@@ -39,13 +39,27 @@ export default async function DineInPadPage({
   // instead of asking a waiter to type a number. getFloor rather than a
   // bare table list because both screens must show the same names in the
   // same order, and one reader is how they stay that way.
-  const [menu, tables] = await Promise.all([getOrderingMenu(location.slug), getFloor(location.id)]);
+  const [menu, floor] = await Promise.all([getOrderingMenu(location.slug), getFloor(location.id)]);
 
   if (!menu) {
     return (
       <>
         <PageHeader title="Dine-in" actions={<LocationSwitcher locations={scoped} current={location.id} />} />
         <p className="text-sm text-body">The menu for {location.name} could not be loaded.</p>
+      </>
+    );
+  }
+
+  if (floor === null) {
+    // Not the same as a branch with no tables, and saying so matters: this
+    // pad worked before tabs existed, and a waiter told "no tables set up"
+    // mid-service would go looking in the wrong place entirely.
+    return (
+      <>
+        <PageHeader title="Dine-in" actions={<LocationSwitcher locations={scoped} current={location.id} />} />
+        <p role="alert" className="rounded-lg border border-brass/50 bg-brass/10 px-4 py-3 text-base text-[#6b5418]">
+          {location.name}’s tables could not be read just now. Reload the page — they are still set up.
+        </p>
       </>
     );
   }
@@ -58,7 +72,7 @@ export default async function DineInPadPage({
       key={location.id}
       location={{ id: location.id, slug: location.slug, name: location.name }}
       menu={menu}
-      tables={tables ?? []}
+      tables={floor.tables}
       locations={scoped.map((l) => ({ id: l.id, slug: l.slug, name: l.name }))}
       takenBy={ctx.fullName ?? ctx.email ?? "staff"}
     />
