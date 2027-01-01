@@ -249,7 +249,9 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
           unresolved.current = null;
           setUnresolvedAttempt(null);
           setStrandedStuck(false);
-          setReviewing(false);
+          // The sheet is not closed here: `placed` swaps the whole pad for the
+          // confirmation, which unmounts it, and nextTable clears the flag
+          // before the pad comes back. One place closes the sheet, not two.
           setPlaced({ ...r, table: attempt.table });
         } else {
           setError(r.error);
@@ -289,6 +291,11 @@ export function DineInPad({ location, locations, menu, takenBy }: Props) {
     setStrandedStuck(false);
     setPlaced(null);
     setError(null);
+    // An open review sheet is part of what "clear for the next table" means.
+    // Leaving it to the caller worked only while the one caller happened to
+    // have closed it already; from the sheet itself it survived the reset and
+    // reopened, empty, over the next table's menu.
+    setReviewing(false);
     setTable("");
     setSeated(false);
     setLines([]);
