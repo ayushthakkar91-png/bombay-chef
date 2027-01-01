@@ -254,20 +254,23 @@ export async function listOrdersPage(
 export async function summariseOrders(
   locationId: string,
   filters: OrderFilters,
-): Promise<{ totalPence: number; orders: number; avgPence: number; cashPence: number; cardPence: number }> {
-  const empty = { totalPence: 0, orders: 0, avgPence: 0, cashPence: 0, cardPence: 0 };
+): Promise<{ totalPence: number; orders: number; avgPence: number; cashPence: number; cardPence: number; dineInPence: number }> {
+  const empty = { totalPence: 0, orders: 0, avgPence: 0, cashPence: 0, cardPence: 0, dineInPence: 0 };
   const supabase = await getUserClient();
   if (!supabase) return empty;
   if (filtersMatchNothing(filters)) return empty;
-  const base = supabase.from("orders").select("total_pence, payment_method").eq("location_id", locationId).limit(20000);
+  const base = supabase.from("orders").select("total_pence, payment_method, source").eq("location_id", locationId).limit(20000);
   const q = applyOrderFilters(base as unknown as AnyQuery, filters) as unknown as typeof base;
   const { data } = await q;
-  const rows = (data as { total_pence: number | null; payment_method: string | null }[] | null) ?? [];
-  let totalPence = 0, cashPence = 0, cardPence = 0;
+  const rows = (data as { total_pence: number | null; payment_method: string | null; source: string | null }[] | null) ?? [];
+  let totalPence = 0, cashPence = 0, cardPence = 0, dineInPence = 0;
   for (const r of rows) {
     const t = r.total_pence ?? 0;
     totalPence += t;
-    if (r.payment_method === "cash") cashPence += t; else cardPence += t;
+    // A table order says "cash" only to mean unpaid; how it settled is unknown.
+    if (r.source === "dine_in") dineInPence += t;
+    else if (r.payment_method === "cash") cashPence += t;
+    else cardPence += t;
   }
   return {
     totalPence,
@@ -275,6 +278,7 @@ export async function summariseOrders(
     avgPence: rows.length ? Math.round(totalPence / rows.length) : 0,
     cashPence,
     cardPence,
+    dineInPence,
   };
 }
 

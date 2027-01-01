@@ -30,6 +30,8 @@ export type BranchDay = {
   cashPence: number;
   cardOrders: number;
   cardPence: number;
+  dineInOrders: number;
+  dineInPence: number;
 };
 
 export type DailySummary = {
@@ -40,6 +42,8 @@ export type DailySummary = {
   totalPence: number;
   cashOrders: number;
   cashPence: number;
+  dineInOrders: number;
+  dineInPence: number;
 };
 
 /**
@@ -61,7 +65,7 @@ export async function getDailySummary(dateISO: string): Promise<DailySummary | n
   const [{ data: orders }, { data: locs }] = await Promise.all([
     supabase
       .from("orders")
-      .select("location_id, total_pence, payment_method, status")
+      .select("location_id, total_pence, payment_method, status, source")
       .not("placed_at", "is", null)
       .gte("placed_at", start.toISOString())
       .lt("placed_at", end.toISOString())
@@ -85,13 +89,24 @@ export async function getDailySummary(dateISO: string): Promise<DailySummary | n
         cashPence: 0,
         cardOrders: 0,
         cardPence: 0,
+        dineInOrders: 0,
+        dineInPence: 0,
       };
       rows.set(id, r);
     }
     return r;
   };
 
-  const summary: DailySummary = { dateISO, branches: [], orders: 0, totalPence: 0, cashOrders: 0, cashPence: 0 };
+  const summary: DailySummary = {
+    dateISO,
+    branches: [],
+    orders: 0,
+    totalPence: 0,
+    cashOrders: 0,
+    cashPence: 0,
+    dineInOrders: 0,
+    dineInPence: 0,
+  };
 
   for (const o of orders ?? []) {
     if (!REV.has(o.status as string)) continue;
@@ -103,10 +118,18 @@ export async function getDailySummary(dateISO: string): Promise<DailySummary | n
     summary.orders++;
     summary.totalPence += total;
 
-    // payment_method is never null — the database refuses it — but a row written
+    // A table order is stored as "cash" to mean "not yet paid", but it settles
+    // at the till by cash or card and nothing records which, so it can be
+    // counted as neither.
+    if (o.source === "dine_in") {
+      b.dineInOrders++;
+      b.dineInPence += total;
+      summary.dineInOrders++;
+      summary.dineInPence += total;
+    } else if (o.payment_method === "cash") {
+      // payment_method is never null — the database refuses it — but a row written
     // before migration 0035 could still be anything, so card is the fallback
     // rather than silently adding an unknown order to the cash figure.
-    if (o.payment_method === "cash") {
       b.cashOrders++;
       b.cashPence += total;
       summary.cashOrders++;

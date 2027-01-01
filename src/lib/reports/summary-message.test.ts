@@ -16,7 +16,27 @@ const branch = (name: string, orders: number, totalPence: number, cashOrders: nu
   cashPence,
   cardOrders: orders - cashOrders,
   cardPence: totalPence - cashPence,
+  dineInOrders: 0,
+  dineInPence: 0,
 });
+
+/** One branch, so the overrides apply to it and to the group totals alike. */
+const summary = (overrides: Partial<Omit<DailySummary, "dateISO" | "branches">>): DailySummary => {
+  const totals = {
+    orders: 5,
+    totalPence: 10000,
+    cashOrders: 0,
+    cashPence: 0,
+    dineInOrders: 0,
+    dineInPence: 0,
+    ...overrides,
+  };
+  return {
+    dateISO: "2026-12-21",
+    branches: [{ ...branch("Balham", 0, 0, 0, 0), ...totals }],
+    ...totals,
+  };
+};
 
 describe("close-of-day message", () => {
   const twoBranches: DailySummary = {
@@ -26,6 +46,8 @@ describe("close-of-day message", () => {
     totalPence: 37600,
     cashOrders: 6,
     cashPence: 10200,
+    dineInOrders: 0,
+    dineInPence: 0,
   };
 
   it("gives each branch its own figures", () => {
@@ -60,12 +82,14 @@ describe("close-of-day message", () => {
       totalPence: 5000,
       cashOrders: 1,
       cashPence: 1500,
+      dineInOrders: 0,
+      dineInPence: 0,
     };
     expect(renderDailySummary(one)).not.toContain("All branches");
   });
 
   it("says so plainly on a day with nothing", () => {
-    const none: DailySummary = { dateISO: "2026-12-25", branches: [], orders: 0, totalPence: 0, cashOrders: 0, cashPence: 0 };
+    const none: DailySummary = { dateISO: "2026-12-25", branches: [], orders: 0, totalPence: 0, cashOrders: 0, cashPence: 0, dineInOrders: 0, dineInPence: 0 };
     const out = renderDailySummary(none);
     expect(out).toContain("No online orders today.");
     expect(out).not.toContain("should be in the till");
@@ -79,8 +103,40 @@ describe("close-of-day message", () => {
       totalPence: 9000,
       cashOrders: 0,
       cashPence: 0,
+      dineInOrders: 0,
+      dineInPence: 0,
     };
     expect(renderDailySummary(cardOnly)).not.toContain("should be in the till");
+  });
+});
+
+describe("dine-in in the close-of-day message", () => {
+  it("keeps dine-in out of the till figure", () => {
+    const s = summary({ cashPence: 4000, cashOrders: 2, dineInPence: 6000, dineInOrders: 3 });
+    const text = renderDailySummary(s);
+    expect(text).toContain("£40.00 should be in the till.");
+    expect(text).not.toContain("£100.00 should be in the till.");
+  });
+
+  it("shows dine-in on its own line when there was any", () => {
+    expect(renderDailySummary(summary({ dineInOrders: 3, dineInPence: 6000 })))
+      .toContain("Dine-in: 3 · £60.00");
+  });
+
+  it("says nothing about dine-in on a day with none", () => {
+    expect(renderDailySummary(summary({ dineInOrders: 0, dineInPence: 0 })))
+      .not.toContain("Dine-in");
+  });
+
+  it("still reads correctly when dine-in was the only trade", () => {
+    const text = renderDailySummary(summary({ orders: 3, totalPence: 6000, dineInOrders: 3, dineInPence: 6000 }));
+    expect(text).toContain("Dine-in: 3 · £60.00");
+    expect(text).toContain("£0.00 should be in the till.");
+  });
+
+  it("warns that a table paying cash puts more in the drawer than the figure", () => {
+    expect(renderDailySummary(summary({ dineInOrders: 1, dineInPence: 2000 })))
+      .toContain("Plus any dine-in paid in cash");
   });
 });
 

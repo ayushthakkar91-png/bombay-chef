@@ -15,14 +15,16 @@ export function OrderSummary({
   avgPence,
   cashPence,
   cardPence,
+  dineInPence,
 }: {
   totalPence: number;
   orders: number;
   avgPence: number;
   cashPence: number;
   cardPence: number;
+  dineInPence: number;
 }) {
-  const cashShare = totalPence > 0 ? Math.round((cashPence / totalPence) * 100) : 0;
+  const share = (pence: number) => (totalPence > 0 ? Math.round((pence / totalPence) * 100) : 0);
 
   return (
     <section aria-label="Totals for the current filter" className="rounded-lg border border-sand bg-surface">
@@ -54,8 +56,10 @@ export function OrderSummary({
             {/* A bar rather than two more numbers: the useful fact is the
                 proportion, and the figures are written underneath anyway. */}
             <div className="flex h-2 overflow-hidden rounded-full bg-sand" role="presentation">
-              <div className="bg-[#3a6b2e]" style={{ width: `${cashShare}%` }} />
-              <div className="flex-1 bg-brass" />
+              <div className="bg-[#3a6b2e]" style={{ width: `${share(cashPence)}%` }} />
+              <div className="bg-brass" style={{ width: `${share(cardPence)}%` }} />
+              {/* What is left is dine-in, so it must not be painted as card. */}
+              <div className="flex-1 bg-body/30" />
             </div>
             <dl className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
               <div className="flex items-center gap-1.5">
@@ -68,6 +72,13 @@ export function OrderSummary({
                 <dt className="text-body">Card</dt>
                 <dd className="font-medium tabular-nums text-text">{gbp(cardPence)}</dd>
               </div>
+              {dineInPence > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-body/30" aria-hidden />
+                  <dt className="text-body">Dine-in, paid at the till</dt>
+                  <dd className="font-medium tabular-nums text-text">{gbp(dineInPence)}</dd>
+                </div>
+              )}
             </dl>
           </div>
         </>
